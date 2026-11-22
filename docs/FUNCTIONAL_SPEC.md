@@ -297,7 +297,7 @@ WinDirStat-style layout:
 
 **Folder tree grid** columns: Name (with expander and icon), Size on disk (with an inline percentage bar), % of parent, Size, Items, Files, Last modified, Category. Click a column header to sort siblings; the default is size on disk, descending. Folders the app could not read show a lock icon and "Couldn't read". Links and junctions show a link icon and "Link — not followed".
 
-**File types list** columns: color swatch, extension, description (e.g. "Outlook Data File"), size on disk, %, files. Selecting a type highlights all files of that type in the treemap and dims everything else. Clicking again clears the highlight.
+**File types list** columns: color swatch (shown only while coloring by file type, so it is never mistaken for a category color), extension, description (e.g. "Outlook Data File"), size on disk, %, files. Selecting a type highlights all files of that type in the treemap and dims everything else. Clicking again clears the highlight.
 
 **Treemap**
 - Each file is a rectangle sized by size on disk. Folders nest. Shading uses cushions, so the folder structure is visible.

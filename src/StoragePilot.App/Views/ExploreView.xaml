@@ -223,7 +223,10 @@
                             <GridViewColumn.CellTemplate>
                                 <DataTemplate>
                                     <StackPanel Orientation="Horizontal">
-                                        <Rectangle Width="12" Height="12" Margin="0,0,8,0" VerticalAlignment="Center" Fill="{Binding Swatch}"/>
+                                        <!-- The swatch is the treemap color only in file-type mode. In category mode it would read as a
+                                             treemap legend (file-type colors reuse category colors), so it is hidden. -->
+                                        <Rectangle Width="12" Height="12" Margin="0,0,8,0" VerticalAlignment="Center" Fill="{Binding Swatch}"
+                                                   Visibility="{Binding DataContext.IsFileTypeColor, RelativeSource={RelativeSource AncestorType=ListView}, Converter={StaticResource BoolToVis}}"/>
                                         <StackPanel>
                                             <TextBlock Text="{Binding Extension}" FontWeight="SemiBold"/>
                                             <TextBlock Text="{Binding Description}" Style="{StaticResource Caption}"/>

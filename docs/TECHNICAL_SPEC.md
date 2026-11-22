@@ -4295,6 +4295,7 @@ public sealed partial class TreeRowViewModel : ObservableObject
 - Keyboard: Right expands, Left collapses or moves to the parent, Enter zooms the treemap to a folder.
 
 `ExtensionListViewModel`: rows with swatch, extension (`(no extension)` for id 0), description (`FileTypeDescriptionService`: `SHGetFileInfoW("x" + ext, FILE_ATTRIBUTE_NORMAL, …, SHGFI_TYPENAME | SHGFI_USEFILEATTRIBUTES)` on the UI thread, cached), bytes, percent, files. Selecting a row sets `HighlightExtensionId`. Selecting it again clears it.
+- The swatch is visible **only** while `ColorMode == FileType` (`Visibility` bound to `IsFileTypeColor` through `BoolToVis`). **DO NOT** show it in Category mode: the file-type palette reuses the category colors (for example, the 5th largest type gets `#D9B43A`, the same gold as Caches & temp), so a human check read the swatches as a treemap legend.
 
 **Toolbar, zoom and breadcrumbs** (`ExploreViewModel`):
 - `TreemapRoot` (`DirectoryNode`, starts at `scan.Root`) is what the treemap shows. `Breadcrumbs` (`ObservableCollection<DirectoryNode>`) holds the chain from `scan.Root` to `TreemapRoot`.
