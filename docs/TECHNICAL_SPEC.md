@@ -761,7 +761,7 @@ public sealed class DirectoryNode
         LastWriteFileTime = lastWriteFileTime;
     }
 
-    /// <summary>"C:\" for the root; otherwise the folder name only.</summary>
+    /// <summary>The scan root path for the root ("C:\" in the app, a sandbox folder in tests); otherwise the folder name only.</summary>
     public string Name { get; }
     public DirectoryNode? Parent { get; }
     public int Depth { get; }
@@ -805,7 +805,9 @@ public sealed class DirectoryNode
             node = node.Parent!; // non-null: Depth counts the ancestors
         }
 
-        return node.Name + string.Join('\\', parts); // root Name already ends with '\'
+        // A drive root ("C:\") already ends with '\'. A test sandbox root ("C:\...\SPTests\abc") does not.
+        string rest = string.Join('\\', parts);
+        return node.Name.EndsWith('\\') ? node.Name + rest : node.Name + "\\" + rest;
     }
 
     /// <summary>Finds a direct child folder by name (case-insensitive). Call only after the scan completes.</summary>
@@ -991,7 +993,7 @@ public sealed class ScanResult
 }
 ```
 Implementation rules:
-- `FindDirectory`: normalize with `PathUtil.Normalize`. If it equals `Root.Name` (case-insensitive), return `Root`. If it does not start with `Root.Name`, return `null`. Otherwise split the remainder on `'\\'` and walk `FindChild` per segment. Return `null` at the first miss.
+- `FindDirectory`: normalize with `PathUtil.Normalize`. If `PathUtil.PathEquals(normalized, Root.Name)`, return `Root`. If `!PathUtil.IsSameOrUnder(normalized, Root.Name)`, return `null`. Otherwise take the remainder (`normalized.Substring(Root.Name.Length)`), split it on `'\\'` with `StringSplitOptions.RemoveEmptyEntries`, and walk `FindChild` per segment. Return `null` at the first miss. This must work both for a drive root (`C:\`) and for a root without a trailing backslash (a test sandbox).
 - `FindNode`: try `FindDirectory`. If that fails, find the parent directory and search its `Files` for the name (`OrdinalIgnoreCase`).
 - `ApplyRemoval` (file): set `Flags |= FileFlags.Removed` on that array element (`dir.Files[i].Flags |= …`; the array element is a struct, so modify it in place through the array index, not a copy). Then subtract the file's *previous* `AttributedAllocated` and `AttributedLogical` from `dir` and every ancestor's `TotalAllocated` / `TotalLogical`, subtract it from `OwnAllocated` of `dir`, and decrement `FileCount` up the chain.
 - `ApplyRemoval` (directory): remove it from `Parent.Children`, call `Parent.InvalidateChildIndex()`, set `Flags |= Removed`, and subtract its totals (`TotalAllocated`, `TotalLogical`, `FileCount`, `DirCount + 1`) from every ancestor.
@@ -1704,7 +1706,7 @@ internal static class HardLinkResolver
 **DO NOT** write `var f = files[i]; f.Flags |= …;`. That modifies a *copy* of the struct and does nothing.
 
 ### 8.9 `TreeSorter`
-Sorts every directory's `Children` by `Name` and every `Files` array by `Name`, both with `StringComparer.OrdinalIgnoreCase`, using an explicit stack. Run it once, right after enumeration. Views sort *copies* by size (§18). They never re-sort the model.
+`internal static class TreeSorter` with `public static void SortByName(DirectoryNode root)`. Sorts every directory's `Children` by `Name` and every `Files` array by `Name`, both with `StringComparer.OrdinalIgnoreCase`, using an explicit stack. Run it once, right after enumeration. Views sort *copies* by size (§18). They never re-sort the model.
 
 ### 8.10 `Aggregator`
 ```csharp
@@ -1766,6 +1768,7 @@ internal static class Aggregator
 ```
 
 ### 8.11 `ExtensionStatsBuilder`
+`internal static class ExtensionStatsBuilder` with `public static IReadOnlyList<ExtensionStat> Build(DirectoryNode root, ExtensionTable extensions)`. Walk the tree with an explicit stack.
 - Create `long[] bytes` and `long[] counts` of length `extensions.Count`.
 - For every file that is not `HardLinkDuplicate` and not `Removed`: `bytes[f.ExtensionId] += f.Allocated; counts[f.ExtensionId]++`.
 - Produce `ExtensionStat` for every id with `counts[id] > 0`, sorted by `Bytes` descending. Id 0 is shown as `(no extension)` in the UI.
@@ -1789,7 +1792,19 @@ Namespace `StoragePilot.Core.Scanning` (`ClassificationRules`, `Classifier`) and
 4. Files take their directory's category, then **file overrides** apply (§9.2.4).
 
 ### 9.2 `ClassificationRules`
-`ClassificationRules.Create(IKnownPaths paths, IEnumerable<string> profileFolderPaths)` builds a `Dictionary<string, Category>` with `StringComparer.OrdinalIgnoreCase`. Keys are normalized full paths. The scanner computes `profileFolderPaths` **before** classification by taking the children of the `{UsersRoot}` node, excluding `Public`, `Default`, `Default User` and `All Users`.
+```csharp
+namespace StoragePilot.Core.Scanning;
+
+internal sealed class ClassificationRules
+{
+    public static ClassificationRules Create(IKnownPaths paths, IEnumerable<string> profileFolderPaths,
+                                             IEnumerable<string> oneDriveRoots);
+    public string SystemDrive { get; }   // paths.SystemDrive, for the pagefile override (§9.2.4)
+    public string UsersRoot { get; }     // paths.UsersRoot, for the name rules (§9.1 step 3)
+    public bool TryGetMappedCategory(string fullPath, out Category category);   // path map lookup
+}
+```
+`Create` builds a `Dictionary<string, Category>` with `StringComparer.OrdinalIgnoreCase`. Keys are normalized full paths (`PathUtil.Normalize`). Entries come from §9.2.1, §9.2.2, §9.2.3, and every path in `oneDriveRoots` (`ScanOptions.OneDriveRoots`) as `CloudSync`. The scanner computes `profileFolderPaths` **before** classification by taking the children of the `{UsersRoot}` node, excluding `Public`, `Default`, `Default User` and `All Users`. If the `{UsersRoot}` node is not in the tree (for example a test that scans a folder without one), `profileFolderPaths` is empty.
 
 #### 9.2.1 Absolute path map
 | Path | Category |
@@ -1855,7 +1870,7 @@ For each profile folder, every **direct child** whose name starts with `OneDrive
    - `.exe .msi .msix .msixbundle .appx .appxbundle .zip .7z .rar .iso .img .cab .tar .gz` → `InstallersArchives`
 
 ### 9.3 `Classifier.Classify(DirectoryNode root, ClassificationRules rules)`
-- Iterative DFS with a stack of `(DirectoryNode node, string fullPath)`. Child path = `fullPath` (if it is the root, which ends with `\`) + name, otherwise `fullPath + "\\" + name`.
+- Iterative DFS with a stack of `(DirectoryNode node, string fullPath)`. Child path = `fullPath + name` if `fullPath` ends with `\` (a drive root), otherwise `fullPath + "\\" + name`.
 - For each directory: `category = parent?.Category ?? Category.Other`. Map lookup override, then name rules (§9.1 step 3). Assign `node.Category`.
 - For each file: compute the category per §9.2.4 and assign it **through the array index** (`node.Files[i].Category = …`).
 
@@ -1955,6 +1970,34 @@ public sealed record ManagementSignals
 ```
 
 ### 10.2 Detection checks (`EnvironmentDetector.DetectAsync`)
+Public surface of the Phase 3 classes (constructor parameters and methods; everything else is private):
+```csharp
+public sealed class EnvironmentDetector
+{
+    public EnvironmentDetector(IKnownPaths paths, Serilog.ILogger log);
+    public Task<EnvironmentInfo> DetectAsync(CancellationToken cancellationToken);   // runs the work in Task.Run
+}
+
+public sealed class InteractiveUserResolver
+{
+    public InteractiveUserResolver(Serilog.ILogger log);
+    public InteractiveUser? Resolve();                                             // §10.3
+}
+
+public sealed class ProfileEnumerator
+{
+    public ProfileEnumerator(IKnownPaths paths, Serilog.ILogger log);
+    public IReadOnlyList<UserProfileInfo> GetProfiles(bool isElevated, string processUserSid, InteractiveUser? interactiveUser);   // §10.4
+}
+
+public sealed class OneDriveLocator
+{
+    public OneDriveLocator(Serilog.ILogger log);
+    public IReadOnlyList<OneDriveAccount> GetAccounts(UserProfileInfo? targetUser); // §10.6; empty list when targetUser is null
+}
+```
+`EnvironmentDetector` creates the other three itself (no DI needed) and fills `EnvironmentInfo` in this order: OS and process user, interactive user, profiles, OneDrive accounts (for `TargetUserProfile`), management signals, cleanmgr.
+
 Run on a background thread. **Every check is wrapped in its own `try/catch`** that logs a Warning and returns the "not detected" value (FR-ENV-04). WMI queries use `new EnumerationOptions { Timeout = TimeSpan.FromSeconds(10) }`.
 
 | Signal | Exact check |
@@ -2016,7 +2059,7 @@ public sealed record UserFolders(string UserProfile, string LocalAppData, string
 - `SystemDrive` = `Environment.GetEnvironmentVariable("SystemDrive") + "\\"`.
 - `WinDir` = `Environment.GetFolderPath(Environment.SpecialFolder.Windows)`.
 - `ProgramData` = `SpecialFolder.CommonApplicationData`; `ProgramFiles` = `SpecialFolder.ProgramFiles`; `ProgramFilesX86` = `SpecialFolder.ProgramFilesX86`.
-- `UsersRoot` = parent directory of `ProfileList\ProfilesDirectory` (expanded), normally `C:\Users`.
+- `UsersRoot` = the value `ProfilesDirectory` of `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList` (64-bit view, read-only), expanded with `Environment.ExpandEnvironmentVariables` and normalized. It is normally `%SystemDrive%\Users`, i.e. `C:\Users`. **Not** its parent. If the value is missing or empty, use `Path.Join(SystemDrive, "Users")`.
 - `GetUserFolders(profile)`:
   - `UserProfile` = `profile.ProfilePath`
   - `LocalAppData` = `Path.Join(UserProfile, "AppData", "Local")`
@@ -3785,6 +3828,7 @@ public sealed record TreemapOptions
     public bool ShowFreeSpace { get; init; }
     public bool ShowUnaccounted { get; init; }
     public uint BackgroundRgb { get; init; } = 0x202020;
+    public uint FreeSpaceRgb { get; init; } = ColorPalette.FreeSpaceLight;   // the UI passes FreeSpaceDark in dark mode
 }
 
 internal static class CushionRenderer
@@ -3867,7 +3911,7 @@ public sealed class TreemapLayoutEngine
 ```
 Algorithm:
 1. `pixels = new int[w * h]`, filled with `0xFF000000 | BackgroundRgb`. `cells = new List<TreemapCell>(4096)`.
-2. If `root.IsRoot` and (`ShowFreeSpace` or `ShowUnaccounted`): lay out a synthetic top level `[root.TotalAllocated, FreeBytes?, UnaccountedBytes?]` (skip zero sizes, sort descending, keep track of which is which) in the full bounds. Render the pseudo blocks with `RenderFlat` and add their cells (`NodeRef.FreeSpace` / `NodeRef.Unaccounted`, depth 0, parent -1). Then lay out `root` in its rectangle. Otherwise lay out `root` in the full bounds.
+2. If `root.IsRoot` and (`ShowFreeSpace` or `ShowUnaccounted`): lay out a synthetic top level `[root.TotalAllocated, FreeBytes?, UnaccountedBytes?]` (skip zero sizes, sort descending, keep track of which is which) in the full bounds. Render the pseudo blocks with `RenderFlat` (free space in `options.FreeSpaceRgb`, unknown space in `ColorPalette.Unaccounted`; the color provider is never asked for pseudo nodes) and add their cells (`NodeRef.FreeSpace` / `NodeRef.Unaccounted`, depth 0, parent -1). Then lay out `root` in its rectangle. Otherwise lay out `root` in the full bounds.
 3. `LayoutNode(NodeRef node, RectD rect, int depth, CushionSurface surface, double h, int parentIndex)`:
    ```
    every 1024 calls: ct.ThrowIfCancellationRequested()
@@ -3891,10 +3935,32 @@ Algorithm:
 Recursion is allowed here (exception to G-19) because depth is bounded by `MaxDepth` and by the shrinking rectangles.
 
 ### 17.6 Color providers
+```csharp
+namespace StoragePilot.Core.Treemap;
+
+public enum TreemapColorMode { Category, FileType }
+
+/// <summary>The §9.4 colors as 0x00RRGGBB.</summary>
+public static class ColorPalette
+{
+    public static uint ForCategory(Category category) { … }        // §9.4 table; unknown values → the Other color
+    public static string LegendLabel(Category category) { … }      // §9.4 "Legend label" column
+    public static IReadOnlyList<uint> FileTypes { get; } = [ /* the 12 file-type colors, in §9.4 order */ ];
+    public const uint OtherFileType = 0x8A8F98;
+    public const uint FreeSpaceLight = 0xE6E6E6;
+    public const uint FreeSpaceDark = 0x3A3A3A;
+    public const uint Unaccounted = 0x505050;
+}
+
+public sealed class CategoryColorProvider : ITreemapColorProvider { public CategoryColorProvider(); }
+public sealed class ExtensionColorProvider : ITreemapColorProvider { public ExtensionColorProvider(IReadOnlyList<ExtensionStat> stats); }
+public sealed class HighlightColorProvider : ITreemapColorProvider { public HighlightColorProvider(ITreemapColorProvider inner, ushort extensionId); }
+```
+Each type above goes in its own file, as §2 lists (`TreemapColorMode.cs`, `ColorPalette.cs`, …).
 - `CategoryColorProvider`: directory → `ColorPalette.ForCategory(dir.Category)`; file → `ColorPalette.ForCategory(file.Category)`.
-- `ExtensionColorProvider(IReadOnlyList<ExtensionStat> stats)`: the first 12 ids in `stats` (largest first) map to the file-type palette (§9.4). Other files and all directories map to `#8A8F98`.
-- `HighlightColorProvider(ITreemapColorProvider inner, ushort extensionId)`: files with that extension keep `inner`'s color. Everything else is blended 70% toward gray `#808080`.
-- Pseudo nodes: free space and unknown space colors from §9.4 (free space depends on the light or dark theme; pass it in).
+- `ExtensionColorProvider`: the first 12 ids in `stats` (largest first) map to `ColorPalette.FileTypes` in order. Other files and all directories map to `ColorPalette.OtherFileType`.
+- `HighlightColorProvider`: files with that extension keep `inner`'s color. Everything else is blended 70% toward gray `#808080`, per channel: `c + (0x80 - c) * 0.7`, rounded to the nearest integer.
+- Pseudo nodes (free and unknown space) never reach a color provider. `TreemapLayoutEngine` colors them itself (§17.5 step 2).
 
 ### 17.7 `TreemapView` (WPF control)
 XAML structure:
@@ -3928,7 +3994,8 @@ Interaction:
 ### 17.8 Required treemap tests
 - Squarifier: areas proportional to sizes (within 0.5%), no overlaps (pairwise intersection area < 1e-6), the union of areas equals the bounds area, and a single item fills the bounds.
 - CushionRenderer: for one rectangle, the average brightness of the top-left quadrant is greater than the bottom-right quadrant, and the center is brighter than the corners. Pixel partition: two adjacent rectangles with a fractional shared edge (e.g. x = 10.3) paint each pixel exactly once.
-- LayoutEngine: on a synthetic tree, every pixel is written (no background pixels remain when free/unknown are off); `HitTest` returns the deepest cell; `FindCell` falls back to an ancestor for tiny files.
+- LayoutEngine: on a synthetic tree rendered with `BackgroundRgb = 0xFF00FF` (magenta, which no palette color can produce), no magenta pixel remains when free/unknown are off; `HitTest` returns the deepest cell; for a file too small to get a cell, `FindCell` returns -1 and `FindCell` of its parent directory returns a valid index. (`FindCell` itself never walks up; `TreemapView` does that, §17.7.)
+- Synthetic trees are built by hand from the §6 model types. Set `TotalAllocated` (and `FileCount`) on every `DirectoryNode` yourself, consistent with the files' sizes. **Do not** call `Scanner`, `Aggregator` or `Classifier` from treemap tests.
 - A test writes a `.bmp` of a synthetic tree to the sandbox and prints its path with `ITestOutputHelper` for visual inspection. A BMP writer is about 30 lines: a 54-byte header plus rows written bottom-up.
 
 ---
@@ -4614,7 +4681,7 @@ Each phase ends with a working, tested increment. **Do not start phase N+1 until
 **DO NOT:** use `FindFirstFile` or `Directory.Enumerate*` in the enumerator.
 
 ### Phase 2: Scanner and classification
-**Read:** §8, §9, §10.5.
+**Read:** §8, §9 (except §9.4), the `UserProfileInfo` record in §10.1, §10.5, §22.2, and the Scanning row of §22.3.
 **Tasks:**
 1. `IKnownPaths`, `UserFolders`, `UserProfileInfo`, `SystemKnownPaths` (needed by classification), and `SandboxKnownPaths` (tests).
 2. `ScanOptions`, `ScanProgress`, `ScanCounters`, `TraversalPolicy` and their tests.
