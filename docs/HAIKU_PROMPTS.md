@@ -57,6 +57,7 @@ This is the only overlap TECHNICAL_SPEC §23 allows (see G-01).
 
 | DO | DO NOT |
 |---|---|
+| Before launching a phase, read every spec section it lists and fix gaps first: code that calls types from a later phase, members the spec never names, and steps whose build cannot pass yet. In Phases 0–4 each gap cost one full stop-and-ask round trip. | Launch a phase and let the lane discover spec gaps one at a time. |
 | Launch each lane with the prompt in §4, every `{PLACEHOLDER}` filled from the §5 table. | Paraphrase or shorten the prompt. |
 | Use the `haiku` model for lanes. | Let a lane pick its own next phase. |
 | Run wave 3 lanes with worktree isolation. Run every other lane in the main folder. | Run two lanes in the main folder at the same time. |
