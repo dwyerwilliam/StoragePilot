@@ -155,8 +155,42 @@ public sealed partial class ExploreViewModel : ObservableObject, INavigationAwar
             LoadScan(scan);
         }
 
+        // "Show in Explore" on the Plan asks for one node. Apply it after LoadScan, which resets the selection.
+        if (_state.FocusNode is { } focus)
+        {
+            _state.FocusNode = null;
+            FocusOn(focus);
+        }
+
         IsDarkTheme = _theme.IsDark;
         return Task.CompletedTask;
+    }
+
+    /// <summary>Zooms the treemap to the folder (a file's parent folder) so its neighbours are visible, then selects
+    /// the node, which reveals its tree row (§18.6).</summary>
+    private void FocusOn(NodeRef node)
+    {
+        if (_scan is null || !node.IsDirectory && !node.IsFile)
+        {
+            return;
+        }
+
+        // For a directory NodeRef.Directory is the directory itself; for a file it is the parent folder.
+        DirectoryNode? folder = node.Directory;
+        DirectoryNode? top = folder;
+        while (top?.Parent is not null)
+        {
+            top = top.Parent;
+        }
+
+        // Only nodes of the scan on screen. A node from an older scan would point at stale data.
+        if (folder is null || !ReferenceEquals(top, _scan.Root))
+        {
+            return;
+        }
+
+        TreemapRoot = folder;
+        SelectedNode = node;
     }
 
     /// <summary>Opens the Plan on the finding that covers the selected item (§18.6).</summary>

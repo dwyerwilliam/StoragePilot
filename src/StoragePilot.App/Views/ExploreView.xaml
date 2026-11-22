@@ -15,9 +15,9 @@
     <Grid Margin="16,12,16,8">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
-            <RowDefinition Height="2*"/>
-            <RowDefinition Height="5"/>
-            <RowDefinition Height="3*"/>
+            <RowDefinition Height="2*" MinHeight="120"/>
+            <RowDefinition Height="8"/>
+            <RowDefinition Height="3*" MinHeight="120"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
@@ -67,9 +67,9 @@
         <!-- Row 1: tree grid, splitter, file types -->
         <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="2*"/>
-                <ColumnDefinition Width="5"/>
-                <ColumnDefinition Width="1*"/>
+                <ColumnDefinition Width="2*" MinWidth="320"/>
+                <ColumnDefinition Width="8"/>
+                <ColumnDefinition Width="1*" MinWidth="200"/>
             </Grid.ColumnDefinitions>
 
             <ListView x:Name="TreeList" Grid.Column="0"
@@ -206,8 +206,7 @@
                 </ListView.ContextMenu>
             </ListView>
 
-            <GridSplitter Grid.Column="1" Width="5" HorizontalAlignment="Center" VerticalAlignment="Stretch"
-                          ResizeBehavior="PreviousAndNext"/>
+            <GridSplitter Grid.Column="1" Style="{StaticResource SP.ColumnSplitter}"/>
 
             <ListView x:Name="ExtensionList" Grid.Column="2"
                       ItemsSource="{Binding Extensions.Rows}"
@@ -258,7 +257,7 @@
             </ListView>
         </Grid>
 
-        <GridSplitter Grid.Row="2" Height="5" HorizontalAlignment="Stretch" ResizeDirection="Rows"/>
+        <GridSplitter Grid.Row="2" Style="{StaticResource SP.RowSplitter}"/>
 
         <!-- Row 3: treemap -->
         <ctl:TreemapView x:Name="Treemap" Grid.Row="3"

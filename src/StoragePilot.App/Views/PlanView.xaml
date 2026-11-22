@@ -110,9 +110,10 @@
             </ScrollViewer>
         </DockPanel>
 
-        <Border Grid.Column="1" Width="420" Margin="0,24,24,24">
-            <Border.Style>
-                <Style TargetType="Border">
+        <!-- Details panel: 520 px by default; the grip on its left edge resizes it (PlanView.xaml.cs). -->
+        <Grid Grid.Column="1" Margin="0,24,24,24">
+            <Grid.Style>
+                <Style TargetType="Grid">
                     <Setter Property="Visibility" Value="Visible"/>
                     <Style.Triggers>
                         <DataTrigger Binding="{Binding SelectedFinding}" Value="{x:Null}">
@@ -120,60 +121,69 @@
                         </DataTrigger>
                     </Style.Triggers>
                 </Style>
-            </Border.Style>
-            <ScrollViewer VerticalScrollBarVisibility="Auto">
-                <StackPanel x:Name="DetailsRoot" DataContext="{Binding SelectedFinding}">
-                    <TextBlock Text="{Binding Title}" Style="{StaticResource SectionTitle}" TextWrapping="Wrap"/>
-                    <TextBlock Text="{Binding Finding.Rule.Safety, Converter={StaticResource SafetyText}}"
-                               Foreground="{Binding Finding.Rule.Safety, Converter={StaticResource SafetyBrush}}"/>
-                    <TextBlock Text="{Binding Finding.Rule.Description}" Style="{StaticResource Body}" TextWrapping="Wrap" Margin="0,8,0,0"/>
-                    <TextBlock Text="Why it is safe" FontWeight="SemiBold" Margin="0,8,0,0"/>
-                    <TextBlock Text="{Binding Finding.Rule.WhySafe}" Style="{StaticResource Body}" TextWrapping="Wrap"/>
-                    <TextBlock Text="What you may notice" FontWeight="SemiBold" Margin="0,8,0,0"/>
-                    <TextBlock Text="{Binding Finding.Rule.Consequence}" Style="{StaticResource Body}" TextWrapping="Wrap"/>
-                    <TextBlock Text="{Binding Finding.Rule.OwnedBy, StringFormat='Managed by: {0}', TargetNullValue=''}"
-                               Style="{StaticResource Caption}" Margin="0,8,0,0"/>
-                    <TextBlock Text="{Binding HowCleanedText}" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,4,0,0"/>
-                    <TextBlock Text="{Binding ItemCountText}" Style="{StaticResource Caption}"/>
+            </Grid.Style>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <Thumb Grid.Column="0" Style="{StaticResource SP.ResizeGrip}" Margin="0,0,8,0" DragDelta="OnDetailsResizeDelta"/>
+            <Border x:Name="DetailsPanel" Grid.Column="1" Width="520">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel x:Name="DetailsRoot" DataContext="{Binding SelectedFinding}">
+                        <TextBlock Text="{Binding Title}" Style="{StaticResource SectionTitle}" TextWrapping="Wrap"/>
+                        <TextBlock Text="{Binding Finding.Rule.Safety, Converter={StaticResource SafetyText}}"
+                                   Foreground="{Binding Finding.Rule.Safety, Converter={StaticResource SafetyBrush}}"/>
+                        <TextBlock Text="{Binding Finding.Rule.Description}" Style="{StaticResource Body}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                        <TextBlock Text="Why it is safe" FontWeight="SemiBold" Margin="0,8,0,0"/>
+                        <TextBlock Text="{Binding Finding.Rule.WhySafe}" Style="{StaticResource Body}" TextWrapping="Wrap"/>
+                        <TextBlock Text="What you may notice" FontWeight="SemiBold" Margin="0,8,0,0"/>
+                        <TextBlock Text="{Binding Finding.Rule.Consequence}" Style="{StaticResource Body}" TextWrapping="Wrap"/>
+                        <TextBlock Text="{Binding Finding.Rule.OwnedBy, StringFormat='Managed by: {0}', TargetNullValue=''}"
+                                   Style="{StaticResource Caption}" Margin="0,8,0,0"/>
+                        <TextBlock Text="{Binding HowCleanedText}" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                        <TextBlock Text="{Binding ItemCountText}" Style="{StaticResource Caption}"/>
 
-                    <ListView ItemsSource="{Binding Items}" MaxHeight="320" Margin="0,8,0,0"
-                              AutomationProperties.Name="Items">
-                        <ListView.View>
-                            <GridView>
-                                <GridViewColumn Header="" Width="40">
-                                    <GridViewColumn.CellTemplate>
-                                        <DataTemplate>
-                                            <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}"
-                                                      IsEnabled="{Binding DataContext.IsPerItem, ElementName=DetailsRoot}"/>
-                                        </DataTemplate>
-                                    </GridViewColumn.CellTemplate>
-                                </GridViewColumn>
-                                <GridViewColumn Header="Name" Width="140" DisplayMemberBinding="{Binding Name}"/>
-                                <GridViewColumn Header="Folder" Width="140" DisplayMemberBinding="{Binding Folder}"/>
-                                <GridViewColumn Header="Size on disk" Width="90" DisplayMemberBinding="{Binding SizeText}"/>
-                                <GridViewColumn Header="Modified" Width="90" DisplayMemberBinding="{Binding ModifiedText}"/>
-                                <GridViewColumn Header="Note" Width="150" DisplayMemberBinding="{Binding NoteText}"/>
-                                <GridViewColumn Header="" Width="100">
-                                    <GridViewColumn.CellTemplate>
-                                        <DataTemplate>
-                                            <Button Content="Open folder" Padding="6,2"
-                                                    Command="{Binding DataContext.OpenItemFolderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                    CommandParameter="{Binding}"/>
-                                        </DataTemplate>
-                                    </GridViewColumn.CellTemplate>
-                                </GridViewColumn>
-                            </GridView>
-                        </ListView.View>
-                    </ListView>
+                        <ListView x:Name="ItemsList" ItemsSource="{Binding Items}" MaxHeight="320" Margin="0,8,0,0"
+                                  AutomationProperties.Name="Items">
+                            <ListView.View>
+                                <GridView>
+                                    <GridViewColumn Header="" Width="40">
+                                        <GridViewColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                                          IsEnabled="{Binding DataContext.IsPerItem, ElementName=DetailsRoot}"/>
+                                            </DataTemplate>
+                                        </GridViewColumn.CellTemplate>
+                                    </GridViewColumn>
+                                    <GridViewColumn Header="Name" Width="140" DisplayMemberBinding="{Binding Name}"/>
+                                    <GridViewColumn Header="Folder" Width="140" DisplayMemberBinding="{Binding Folder}"/>
+                                    <GridViewColumn Header="Size on disk" Width="90" DisplayMemberBinding="{Binding SizeText}"/>
+                                    <GridViewColumn Header="Modified" Width="90" DisplayMemberBinding="{Binding ModifiedText}"/>
+                                    <GridViewColumn Header="Note" Width="150" DisplayMemberBinding="{Binding NoteText}"/>
+                                    <GridViewColumn Header="" Width="100">
+                                        <GridViewColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <Button Content="Open folder" Padding="6,2"
+                                                        Command="{Binding DataContext.OpenItemFolderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                        CommandParameter="{Binding}"/>
+                                            </DataTemplate>
+                                        </GridViewColumn.CellTemplate>
+                                    </GridViewColumn>
+                                </GridView>
+                            </ListView.View>
+                        </ListView>
 
-                    <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
-                        <Button Content="Show in Explore" Padding="10,4"
-                                Command="{Binding DataContext.ShowInExploreCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"/>
-                        <Button Content="Close" Padding="10,4" Margin="8,0,0,0"
-                                Command="{Binding DataContext.CloseDetailsCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                            <Button Content="Show in Explore" Padding="10,4"
+                                    ToolTip="Shows the item selected in the list, or the first item, in Explore"
+                                    Command="{Binding DataContext.ShowInExploreCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                    CommandParameter="{Binding SelectedItem, ElementName=ItemsList}"/>
+                            <Button Content="Close" Padding="10,4" Margin="8,0,0,0"
+                                    Command="{Binding DataContext.CloseDetailsCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"/>
+                        </StackPanel>
                     </StackPanel>
-                </StackPanel>
-            </ScrollViewer>
-        </Border>
+                </ScrollViewer>
+            </Border>
+        </Grid>
     </Grid>
 </UserControl>

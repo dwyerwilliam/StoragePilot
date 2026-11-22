@@ -15,6 +15,17 @@ public partial class ExploreView : UserControl
         InitializeComponent();
         DataContextChanged += OnDataContextChanged;
         PreviewKeyDown += OnPreviewKeyDown;
+        Loaded += OnLoaded;
+    }
+
+    /// <summary>The page is created each time it is shown, after the selection may already have changed
+    /// (for example by "Show in Explore"). Scroll the selected row into view once the list exists.</summary>
+    private void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        if (TreeList.SelectedItem is { } row)
+        {
+            TreeList.ScrollIntoView(row);
+        }
     }
 
     private void OnDataContextChanged(object sender, DependencyPropertyChangedEventArgs e)

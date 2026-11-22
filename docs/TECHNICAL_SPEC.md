@@ -4216,6 +4216,8 @@ public sealed partial class AppState : ObservableObject
     [ObservableProperty] private IReadOnlyList<Finding>? _findings;
     [ObservableProperty] private CleanupSessionResult? _lastCleanup;
     [ObservableProperty] private bool _isCleanupRunning;
+    [ObservableProperty] private string? _focusRuleId;    // set by Explore "Why is this here?"; the Plan opens that finding, then clears it (Phase 6)
+    [ObservableProperty] private NodeRef? _focusNode;     // set by Plan "Show in Explore"; Explore focuses that node, then clears it (Phase 6)
 }
 ```
 
@@ -4242,10 +4244,12 @@ public sealed partial class AppState : ObservableObject
 - `CleanCommand`: builds a `CleanupPlan` with `CleanupPlanBuilder` (Core, §15.1) and opens `ConfirmDialog`. On OK, navigates to Progress with the plan.
 - `RetryCommand` re-runs `PreconditionChecker` for that finding and updates its status in place.
 
-**FindingDetailsPanel (part of PlanView, a right-hand column 420 px wide, visible when a finding is open)**
+**FindingDetailsPanel (part of PlanView, a right-hand column, visible when a finding is open)**
+- Width: 520 px by default. A `Thumb` (style `SP.ResizeGrip`) on its left edge resizes it. `PlanView.xaml.cs` clamps the width between 360 px and the page width minus 360 px (so the findings list keeps at least 360 px), on every drag and on `SizeChanged`. **DO NOT** use a `GridSplitter` with an `Auto` column here: after a drag the column keeps its pixel width when the panel collapses.
 - Header, safety chip, scope text, the three explanation blocks, owned-by line, "how it's cleaned" line (derived from `ActionType` and `DeleteMode`).
 - Items `ListView` (virtualized, `GridView` columns: checkbox for PerItem, Name, Folder, Size on disk, Modified, Note).
-- Buttons: **Show in Explore** (selects the node via `SelectionService` and navigates) and **Open folder** (`ShellService.OpenFolderAndSelect(path)`).
+- Buttons: **Show in Explore** and **Open folder** (`ShellService.OpenFolderAndSelect(path)`).
+- **Show in Explore**: `ShowInExploreCommand(FindingItemViewModel? item)`, with `CommandParameter="{Binding SelectedItem, ElementName=ItemsList}"`. It uses the item selected in the Items list, else the finding's first item. It sets `AppState.FocusNode = scan.FindNode(path)` and navigates to Explore. **DO NOT** set `SelectionService.Selected` here: on the first visit Explore's `LoadScan` resets the selection to the scan root.
 
 **ConfirmDialog / ConfirmViewModel (SCR-04)**: a modal `Window` (`Owner = MainWindow`, `WindowStartupLocation = CenterOwner`, `ResizeMode = NoResize`, `SizeToContent = Height`, `Width = 560`). Groups: Permanent, Recycle Bin, Administrator, Long-running. `Acknowledgements` (one per Advanced finding, each with `Text = "I understand: " + rule.Consequence` and `IsChecked`). `RequiresTypedConfirmation` (stale profiles) with `TypedText`. `CanConfirm` = all acknowledged and (`!RequiresTypedConfirmation` or `TypedText == "REMOVE"`, case-sensitive).
 
@@ -4257,7 +4261,10 @@ public sealed partial class AppState : ObservableObject
 - `RescanCommand` and `ExportReportCommand`.
 
 **ExploreView / ExploreViewModel (SCR-07)**
-Layout grid: row 0 toolbar (Auto), row 1 top panes (`*`), row 2 `GridSplitter` (5 px), row 3 treemap (`*`), row 4 status bar (Auto). The top panes form a two-column grid (tree `2*`, splitter, file types `1*`).
+Layout grid: row 0 toolbar (Auto), row 1 top panes (`2*`, `MinHeight="120"`), row 2 `GridSplitter` (8 px, style `SP.RowSplitter`), row 3 treemap (`3*`, `MinHeight="120"`), row 4 status bar (Auto). The top panes form a two-column grid (tree `2*` with `MinWidth="320"`, an 8 px `GridSplitter` with style `SP.ColumnSplitter`, file types `1*` with `MinWidth="200"`).
+- The splitter styles live in `Resources/Styles.xaml`: an 8 px transparent hit area with a 4 px rounded grip bar (`SP.CardBorderBrush`, `SP.SubtleTextBrush` on mouse-over) and the tooltip "Drag to resize". **DO NOT** rely on the Fluent theme's default `GridSplitter`: it is fully transparent, so users cannot find it.
+
+**Focus from the Plan.** In `OnNavigatedToAsync`, after `LoadScan` (if the scan changed), if `AppState.FocusNode` is set: clear it, then `FocusOn(node)`. `FocusOn` checks that the node belongs to the scan on screen (walk `Parent` to the top and compare with `scan.Root`), sets `TreemapRoot` to the folder (`node.Directory`: the folder itself, or a file's parent folder) so its neighbours are visible, and then sets `SelectedNode`, which reveals the tree row. The view is created again on each navigation, so `ExploreView` also calls `TreeList.ScrollIntoView(TreeList.SelectedItem)` on `Loaded`.
 
 `TreeGridViewModel`: a **flattened tree** in one `ObservableCollection<TreeRowViewModel>`. **DO NOT** use WPF `TreeView`, which is unusably slow for large trees.
 ```csharp

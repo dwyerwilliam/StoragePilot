@@ -16,4 +16,7 @@ public sealed partial class AppState : ObservableObject
 
     /// <summary>Set by "Why is this here?" so the Plan opens that finding's details (§18.6).</summary>
     [ObservableProperty] private string? _focusRuleId;
+
+    /// <summary>Set by "Show in Explore" so Explore zooms the treemap to that folder and selects the node (§18.6).</summary>
+    [ObservableProperty] private NodeRef? _focusNode;
 }

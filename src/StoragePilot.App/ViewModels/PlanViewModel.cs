@@ -17,19 +17,17 @@ public sealed partial class PlanViewModel : ObservableObject, INavigationAware
     private readonly AppState _state;
     private readonly NavigationService _navigation;
     private readonly ShellService _shell;
-    private readonly SelectionService _selection;
     private readonly PreconditionChecker _preconditions;
     private readonly PolicySettings _policy;
     private readonly SettingsService _settings;
     private readonly ILogger _log;
 
-    public PlanViewModel(AppState state, NavigationService navigation, ShellService shell, SelectionService selection,
+    public PlanViewModel(AppState state, NavigationService navigation, ShellService shell,
                          PreconditionChecker preconditions, PolicySettings policy, SettingsService settings, ILogger log)
     {
         _state = state;
         _navigation = navigation;
         _shell = shell;
-        _selection = selection;
         _preconditions = preconditions;
         _policy = policy;
         _settings = settings;
@@ -208,14 +206,15 @@ public sealed partial class PlanViewModel : ObservableObject, INavigationAware
         }
     }
 
+    /// <summary>Opens Explore on the item selected in the details list, or on the finding's first item (§18.6).
+    /// Explore consumes AppState.FocusNode: it zooms the treemap to that folder and selects the node.</summary>
     [RelayCommand]
-    private async Task ShowInExploreAsync()
+    private async Task ShowInExploreAsync(FindingItemViewModel? item)
     {
-        FindingViewModel? row = SelectedFinding;
-        string? path = row?.Finding.Items.FirstOrDefault()?.Path;
+        string? path = item?.Item.Path ?? SelectedFinding?.Finding.Items.FirstOrDefault()?.Path;
         if (_state.Scan is not null && path is not null)
         {
-            _selection.Selected = _state.Scan.FindNode(path);
+            _state.FocusNode = _state.Scan.FindNode(path);
         }
 
         await _navigation.NavigateTo<ExploreViewModel>();

@@ -238,13 +238,13 @@ Each section header shows the section total. If any finding in a section needs a
 - Blocked rows show the reason and the fix, e.g. *"Close Microsoft Teams, then click Retry."* with a **Retry** button that re-checks preconditions.
 - Findings with nothing found (0 bytes) are hidden by default. A toggle "Show items with nothing to clean" reveals them.
 
-**Details panel** (opens at the right side, 420 px wide, on **Details** click):
+**Details panel** (opens at the right side on **Details** click; 520 px wide by default, and the user can drag its left edge to resize it):
 - Title, safety chip, scope ("Your profile", "Whole PC", "All user profiles").
 - **What is this?**, **Why it's safe**, and **What happens if I clean it?** (text from the rule).
 - **Owned by:** e.g. "Configuration Manager client (IT-managed)", when relevant.
 - **How it's cleaned:** e.g. "Deleted permanently", "Moved to Recycle Bin", "Removed through the Configuration Manager client", "Windows Disk Cleanup (Previous Windows installations)".
 - **Items list** (virtualized): path, size on disk, modified date. For `Review` findings with item-level selection (Downloads, large files, old OSTs, stale profiles, setup leftovers), each item has its own checkbox and the finding total updates live.
-- Buttons: **Show in Explore** (selects the folder or file in the treemap) and **Open folder** (opens File Explorer at that location).
+- Buttons: **Show in Explore** (opens Explore zoomed to the folder of the item selected in the list, or of the first item, with that folder or file selected) and **Open folder** (opens File Explorer at that location).
 
 ### SCR-04 Confirm (modal dialog)
 - Title: "Ready to clean 14.8 GB?"
