@@ -81,20 +81,42 @@ public sealed class ScannerTests
     [Fact]
     public async Task Scanner_CancelsWithinTwoSeconds()
     {
+        // 40 chains of 100 nested folders = 4,000 nested directories (short paths, no long-path issues).
         using var sandbox = new TestSandbox();
-        for (int i = 0; i < 50; i++)
+        for (int chain = 0; chain < 40; chain++)
         {
-            sandbox.CreateFile($"dir{i}\\file.bin", 10);
+            string relative = $"chain{chain}";
+            for (int depth = 0; depth < 100; depth++)
+            {
+                relative = Path.Join(relative, "d");
+            }
+
+            sandbox.CreateFile(Path.Join(relative, "file.bin"), 10);
         }
 
         var scanner = new Scanner(Logger.None);
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();   // cancel before the first directory is listed
-        var stopwatch = Stopwatch.StartNew();
+        var clock = Stopwatch.StartNew();
+        long cancelledAtTicks = -1;
+
+        void Cancel()
+        {
+            if (Interlocked.CompareExchange(ref cancelledAtTicks, clock.ElapsedTicks, -1) == -1)
+            {
+                cancellation.Cancel();
+            }
+        }
+
+        // Cancel after the first progress report, or after 50 ms, whichever comes first.
+        var progress = new Progress<ScanProgress>(_ => Cancel());
+        _ = Task.Delay(TimeSpan.FromMilliseconds(50)).ContinueWith(_ => Cancel(), TaskScheduler.Default);
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            scanner.ScanAsync(OptionsFor(sandbox), null, cancellation.Token));
+            scanner.ScanAsync(OptionsFor(sandbox), progress, cancellation.Token));
 
-        Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(2), $"Cancel took {stopwatch.Elapsed}.");
+        long endedTicks = clock.ElapsedTicks;
+        Assert.True(cancelledAtTicks >= 0, "The scan finished before any cancel was requested.");
+        TimeSpan afterCancel = TimeSpan.FromTicks(endedTicks - cancelledAtTicks);
+        Assert.True(afterCancel < TimeSpan.FromSeconds(2), $"The scan took {afterCancel} to stop after cancel.");
     }
 }
