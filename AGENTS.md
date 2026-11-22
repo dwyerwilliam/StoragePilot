@@ -14,7 +14,7 @@ Storage Pilot is a Windows 11-only WPF app (.NET 10) that shows what fills the C
 If this file and the technical spec disagree, **the technical spec wins**. Tell the human about the conflict.
 
 ## Current phase
-**Current phase: 4 (built; waiting for the human treemap check), then 5**. See TECHNICAL_SPEC §23. Do not start Phase 5 until Phase 4 is marked done.
+**Current phase: 5 (App shell, Home, Scan, Explore)**. See TECHNICAL_SPEC §23.
 
 | Phase | Name | Status |
 |---|---|---|
@@ -22,7 +22,7 @@ If this file and the technical spec disagree, **the technical spec wins**. Tell 
 | 1 | Model, paths, native layer | done |
 | 2 | Scanner and classification | done (real C: scan passed non-elevated, 95.7% of used space accounted for; elevated run not yet done) |
 | 3 | Environment detection | done |
-| 4 | Treemap core | built, all tests pass; waiting for the human check of `%TEMP%\SPTests\treemap-inspection.bmp` |
+| 4 | Treemap core | done (human checked the inspection BMP) |
 | 5 | App shell, Home, Scan, Explore | not started |
 | 6 | Rules and reclaim plan (read-only) | not started |
 | 7 | Safety guard and user cleanup | not started |
