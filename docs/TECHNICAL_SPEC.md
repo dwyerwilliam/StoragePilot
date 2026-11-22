@@ -3996,7 +3996,7 @@ Interaction:
 - CushionRenderer: for one rectangle, the average brightness of the top-left quadrant is greater than the bottom-right quadrant, and the center is brighter than the corners. Pixel partition: two adjacent rectangles with a fractional shared edge (e.g. x = 10.3) paint each pixel exactly once.
 - LayoutEngine: on a synthetic tree rendered with `BackgroundRgb = 0xFF00FF` (magenta, which no palette color can produce), no magenta pixel remains when free/unknown are off; `HitTest` returns the deepest cell; for a file too small to get a cell, `FindCell` returns -1 and `FindCell` of its parent directory returns a valid index. (`FindCell` itself never walks up; `TreemapView` does that, §17.7.)
 - Synthetic trees are built by hand from the §6 model types. Set `TotalAllocated` (and `FileCount`) on every `DirectoryNode` yourself, consistent with the files' sizes. **Do not** call `Scanner`, `Aggregator` or `Classifier` from treemap tests.
-- A test writes a `.bmp` of a synthetic tree to the sandbox and prints its path with `ITestOutputHelper` for visual inspection. A BMP writer is about 30 lines: a 54-byte header plus rows written bottom-up.
+- A test writes a `.bmp` of a synthetic tree to `%TEMP%\SPTests\treemap-inspection.bmp` (overwritten each run; not inside a per-test `TestSandbox`, which is deleted on dispose) and prints its path with `ITestOutputHelper` for visual inspection. A BMP writer is about 30 lines: a 54-byte header plus rows written bottom-up.
 
 ---
 

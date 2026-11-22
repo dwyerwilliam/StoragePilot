@@ -199,7 +199,7 @@ If every acceptance check is PASS, commit as AGENTS.md step 5 describes: update 
 - You work in a git worktree. Touch only src/StoragePilot.Core/Treemap/ and tests/StoragePilot.Core.Tests/Treemap/. Another agent is writing Scanning/ and Platform/ at the same time. Do not create or edit anything there.
 - Build test trees by hand from the Phase 1 model types (DirectoryNode, FileRecord), and set TotalAllocated and FileCount on every directory yourself (§17.8). Do not call Scanner, Aggregator or Classifier; they do not exist in your worktree.
 - Never search for, open or read WinDirStat source code. Use only TECHNICAL_SPEC §17.
-- Save the BMP visual-inspection image under the test's TestSandbox (or the path §17.8 names), put the full path in your report, and report the visual check as NEEDS HUMAN.
+- Save the BMP visual-inspection image to the path §17.8 names (%TEMP%\SPTests\treemap-inspection.bmp), put the full path in your report, and report the visual check as NEEDS HUMAN.
 ```
 
 ---
