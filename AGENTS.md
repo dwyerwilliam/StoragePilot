@@ -14,15 +14,15 @@ Storage Pilot is a Windows 11-only WPF app (.NET 10) that shows what fills the C
 If this file and the technical spec disagree, **the technical spec wins**. Tell the human about the conflict.
 
 ## Current phase
-**Current phase: 2 and 4 in parallel, then 3 (see docs/HAIKU_PROMPTS.md §2)**. See TECHNICAL_SPEC §23.
+**Current phase: 4 (built; waiting for the human treemap check), then 5**. See TECHNICAL_SPEC §23. Do not start Phase 5 until Phase 4 is marked done.
 
 | Phase | Name | Status |
 |---|---|---|
 | 0 | Scaffolding | done |
 | 1 | Model, paths, native layer | done |
-| 2 | Scanner and classification | not started |
-| 3 | Environment detection | not started |
-| 4 | Treemap core | not started |
+| 2 | Scanner and classification | done (real C: scan passed non-elevated, 95.7% of used space accounted for; elevated run not yet done) |
+| 3 | Environment detection | done |
+| 4 | Treemap core | built, all tests pass; waiting for the human check of `%TEMP%\SPTests\treemap-inspection.bmp` |
 | 5 | App shell, Home, Scan, Explore | not started |
 | 6 | Rules and reclaim plan (read-only) | not started |
 | 7 | Safety guard and user cleanup | not started |
