@@ -1,0 +1,288 @@
+<UserControl x:Class="StoragePilot.App.Views.ExploreView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ctl="clr-namespace:StoragePilot.App.Controls"
+             xmlns:conv="clr-namespace:StoragePilot.App.Converters"
+             xmlns:vm="clr-namespace:StoragePilot.App.ViewModels"
+             Focusable="True">
+    <UserControl.Resources>
+        <conv:SizeToTextConverter x:Key="SizeText"/>
+        <conv:DepthToIndentConverter x:Key="Indent"/>
+        <conv:InverseBooleanConverter x:Key="Inverse"/>
+        <conv:CategoryToBrushConverter x:Key="CategoryBrush"/>
+    </UserControl.Resources>
+
+    <Grid Margin="16,12,16,8">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="2*"/>
+            <RowDefinition Height="5"/>
+            <RowDefinition Height="3*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- Row 0: breadcrumbs, zoom, search, color mode and free-space toggles -->
+        <Grid Grid.Row="0" Margin="0,0,0,8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+
+            <ItemsControl Grid.Column="0" ItemsSource="{Binding Breadcrumbs}" VerticalAlignment="Center">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <StackPanel Orientation="Horizontal"/>
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <StackPanel Orientation="Horizontal">
+                            <Button Content="{Binding Name}" Padding="6,2" Margin="0,0,2,0"
+                                    Command="{Binding DataContext.NavigateBreadcrumbCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                    CommandParameter="{Binding}"/>
+                            <TextBlock Text=">" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                        </StackPanel>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal">
+                <Button Content="Zoom out" Padding="8,4" Margin="0,0,8,0"
+                        Command="{Binding ZoomOutCommand}" IsEnabled="{Binding CanZoomOut}"
+                        AutomationProperties.Name="Zoom out"/>
+                <TextBox x:Name="SearchBox" Width="220" Padding="4,3" Margin="0,0,8,0" VerticalContentAlignment="Center"
+                         Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
+                         AutomationProperties.Name="Search names" ToolTip="Search names (Ctrl+F)"/>
+                <ToggleButton Content="Color by file type" Padding="8,4" Margin="0,0,8,0"
+                              IsChecked="{Binding IsFileTypeColor}"/>
+                <CheckBox Content="Free space" Margin="0,0,8,0" VerticalAlignment="Center"
+                          IsChecked="{Binding ShowFreeSpace}"
+                          Visibility="{Binding IsAtScanRoot, Converter={StaticResource BoolToVis}}"/>
+                <CheckBox Content="Unknown space" VerticalAlignment="Center"
+                          IsChecked="{Binding ShowUnknownSpace}"
+                          Visibility="{Binding IsAtScanRoot, Converter={StaticResource BoolToVis}}"/>
+            </StackPanel>
+        </Grid>
+
+        <!-- Row 1: tree grid, splitter, file types -->
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="2*"/>
+                <ColumnDefinition Width="5"/>
+                <ColumnDefinition Width="1*"/>
+            </Grid.ColumnDefinitions>
+
+            <ListView x:Name="TreeList" Grid.Column="0"
+                      ItemsSource="{Binding Tree.Rows}"
+                      SelectedItem="{Binding SelectedRow, Mode=TwoWay}"
+                      VirtualizingPanel.IsVirtualizing="True"
+                      VirtualizingPanel.VirtualizationMode="Recycling"
+                      ScrollViewer.CanContentScroll="True"
+                      PreviewKeyDown="OnTreeKeyDown"
+                      AutomationProperties.Name="Folder tree">
+                <ListView.View>
+                    <GridView>
+                        <GridViewColumn Width="340">
+                            <GridViewColumn.Header>
+                                <GridViewColumnHeader Content="Name" Tag="Name" Click="OnTreeHeaderClick"/>
+                            </GridViewColumn.Header>
+                            <GridViewColumn.CellTemplate>
+                                <DataTemplate>
+                                    <StackPanel Orientation="Horizontal" Margin="{Binding Depth, Converter={StaticResource Indent}}">
+                                        <ToggleButton Width="18" Height="18" Padding="0" Margin="0,0,4,0"
+                                                      Visibility="{Binding HasChildren, Converter={StaticResource BoolToVis}}"
+                                                      IsChecked="{Binding IsExpanded, Mode=OneWay}"
+                                                      Command="{Binding DataContext.Tree.ToggleCommand, RelativeSource={RelativeSource AncestorType=ListView}}"
+                                                      CommandParameter="{Binding}"
+                                                      AutomationProperties.Name="Expand or collapse"/>
+                                        <TextBlock Margin="0,0,8,0" VerticalAlignment="Center">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock" BasedOn="{StaticResource IconText}">
+                                                    <Setter Property="Text" Value="{StaticResource Glyph.Folder}"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding Icon}" Value="File">
+                                                            <Setter Property="Text" Value="{StaticResource Glyph.Document}"/>
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding Icon}" Value="Locked">
+                                                            <Setter Property="Text" Value="{StaticResource Glyph.Lock}"/>
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding Icon}" Value="Link">
+                                                            <Setter Property="Text" Value="{StaticResource Glyph.Link}"/>
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding Icon}" Value="Cloud">
+                                                            <Setter Property="Text" Value="{StaticResource Glyph.Cloud}"/>
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding Icon}" Value="Aggregate">
+                                                            <Setter Property="Text" Value="{StaticResource Glyph.Info}"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                        <TextBlock Text="{Binding Name}" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </GridViewColumn.CellTemplate>
+                        </GridViewColumn>
+
+                        <GridViewColumn Width="110">
+                            <GridViewColumn.Header>
+                                <GridViewColumnHeader Content="Size on disk" Tag="Size" Click="OnTreeHeaderClick"/>
+                            </GridViewColumn.Header>
+                            <GridViewColumn.CellTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding SizeOnDisk, Converter={StaticResource SizeText}}" TextAlignment="Right"/>
+                                </DataTemplate>
+                            </GridViewColumn.CellTemplate>
+                        </GridViewColumn>
+
+                        <GridViewColumn Width="80">
+                            <GridViewColumn.Header>
+                                <GridViewColumnHeader Content="Of parent"/>
+                            </GridViewColumn.Header>
+                            <GridViewColumn.CellTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding PercentOfParent, StringFormat={}{0:P0}}" TextAlignment="Right"/>
+                                </DataTemplate>
+                            </GridViewColumn.CellTemplate>
+                        </GridViewColumn>
+
+                        <GridViewColumn Width="80">
+                            <GridViewColumn.Header>
+                                <GridViewColumnHeader Content="Items" Tag="Items" Click="OnTreeHeaderClick"/>
+                            </GridViewColumn.Header>
+                            <GridViewColumn.CellTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding Items, StringFormat={}{0:N0}}" TextAlignment="Right"/>
+                                </DataTemplate>
+                            </GridViewColumn.CellTemplate>
+                        </GridViewColumn>
+
+                        <GridViewColumn Width="70">
+                            <GridViewColumn.Header>
+                                <GridViewColumnHeader Content="Files"/>
+                            </GridViewColumn.Header>
+                            <GridViewColumn.CellTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding Files, StringFormat={}{0:N0}}" TextAlignment="Right"/>
+                                </DataTemplate>
+                            </GridViewColumn.CellTemplate>
+                        </GridViewColumn>
+
+                        <GridViewColumn Width="130">
+                            <GridViewColumn.Header>
+                                <GridViewColumnHeader Content="Modified" Tag="Modified" Click="OnTreeHeaderClick"/>
+                            </GridViewColumn.Header>
+                            <GridViewColumn.CellTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding LastModifiedLocal, StringFormat={}{0:g}}"/>
+                                </DataTemplate>
+                            </GridViewColumn.CellTemplate>
+                        </GridViewColumn>
+
+                        <GridViewColumn Width="190">
+                            <GridViewColumn.Header>
+                                <GridViewColumnHeader Content="Category"/>
+                            </GridViewColumn.Header>
+                            <GridViewColumn.CellTemplate>
+                                <DataTemplate>
+                                    <StackPanel Orientation="Horizontal">
+                                        <Border Width="10" Height="10" Margin="0,0,6,0"
+                                                Background="{Binding Category, Converter={StaticResource CategoryBrush}}"/>
+                                        <TextBlock Text="{Binding CategoryText}"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </GridViewColumn.CellTemplate>
+                        </GridViewColumn>
+                    </GridView>
+                </ListView.View>
+                <ListView.ContextMenu>
+                    <ContextMenu>
+                        <MenuItem Header="Open in File Explorer" Command="{Binding OpenInFileExplorerCommand}"/>
+                        <MenuItem Header="Copy path" Command="{Binding CopyPathCommand}"/>
+                        <MenuItem Header="Properties" Command="{Binding ShowPropertiesCommand}"/>
+                    </ContextMenu>
+                </ListView.ContextMenu>
+            </ListView>
+
+            <GridSplitter Grid.Column="1" Width="5" HorizontalAlignment="Center" VerticalAlignment="Stretch"
+                          ResizeBehavior="PreviousAndNext"/>
+
+            <ListView x:Name="ExtensionList" Grid.Column="2"
+                      ItemsSource="{Binding Extensions.Rows}"
+                      SelectedItem="{Binding Extensions.SelectedRow, Mode=TwoWay}"
+                      VirtualizingPanel.IsVirtualizing="True"
+                      PreviewMouseLeftButtonDown="OnExtensionPreviewMouseDown"
+                      AutomationProperties.Name="File types">
+                <ListView.View>
+                    <GridView>
+                        <GridViewColumn Width="250">
+                            <GridViewColumn.Header>
+                                <GridViewColumnHeader Content="File type"/>
+                            </GridViewColumn.Header>
+                            <GridViewColumn.CellTemplate>
+                                <DataTemplate>
+                                    <StackPanel Orientation="Horizontal">
+                                        <Rectangle Width="12" Height="12" Margin="0,0,8,0" VerticalAlignment="Center" Fill="{Binding Swatch}"/>
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Extension}" FontWeight="SemiBold"/>
+                                            <TextBlock Text="{Binding Description}" Style="{StaticResource Caption}"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </GridViewColumn.CellTemplate>
+                        </GridViewColumn>
+                        <GridViewColumn Width="90">
+                            <GridViewColumn.Header>
+                                <GridViewColumnHeader Content="Size"/>
+                            </GridViewColumn.Header>
+                            <GridViewColumn.CellTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding Bytes, Converter={StaticResource SizeText}}" TextAlignment="Right"/>
+                                </DataTemplate>
+                            </GridViewColumn.CellTemplate>
+                        </GridViewColumn>
+                        <GridViewColumn Width="70">
+                            <GridViewColumn.Header>
+                                <GridViewColumnHeader Content="Share"/>
+                            </GridViewColumn.Header>
+                            <GridViewColumn.CellTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding Percent, StringFormat={}{0:P0}}" TextAlignment="Right"/>
+                                </DataTemplate>
+                            </GridViewColumn.CellTemplate>
+                        </GridViewColumn>
+                    </GridView>
+                </ListView.View>
+            </ListView>
+        </Grid>
+
+        <GridSplitter Grid.Row="2" Height="5" HorizontalAlignment="Stretch" ResizeDirection="Rows"/>
+
+        <!-- Row 3: treemap -->
+        <ctl:TreemapView x:Name="Treemap" Grid.Row="3"
+                         Root="{Binding TreemapRoot}"
+                         Scan="{Binding Scan}"
+                         SelectedNode="{Binding SelectedNode, Mode=TwoWay}"
+                         ColorMode="{Binding ColorMode}"
+                         HighlightExtensionId="{Binding HighlightExtensionId}"
+                         ShowFreeSpace="{Binding TreemapShowFreeSpace}"
+                         ShowUnaccounted="{Binding TreemapShowUnknownSpace}"
+                         IsDarkTheme="{Binding IsDarkTheme}"
+                         ZoomCommand="{Binding ZoomCommand}"
+                         AutomationProperties.Name="Treemap">
+            <ctl:TreemapView.ContextMenu>
+                <ContextMenu>
+                    <MenuItem Header="Open in File Explorer" Command="{Binding OpenInFileExplorerCommand}"/>
+                    <MenuItem Header="Copy path" Command="{Binding CopyPathCommand}"/>
+                    <MenuItem Header="Properties" Command="{Binding ShowPropertiesCommand}"/>
+                </ContextMenu>
+            </ctl:TreemapView.ContextMenu>
+        </ctl:TreemapView>
+
+        <!-- Row 4: status bar -->
+        <Border Grid.Row="4" Padding="0,8,0,0">
+            <TextBlock Text="{Binding StatusText}" Style="{StaticResource Caption}"/>
+        </Border>
+    </Grid>
+</UserControl>

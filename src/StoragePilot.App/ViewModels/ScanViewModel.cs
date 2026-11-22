@@ -1,0 +1,106 @@
+﻿using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Serilog;
+using StoragePilot.App.Services;
+using StoragePilot.Core.Formatting;
+using StoragePilot.Core.Model;
+using StoragePilot.Core.Platform;
+using StoragePilot.Core.Safety;
+using StoragePilot.Core.Scanning;
+
+namespace StoragePilot.App.ViewModels;
+
+/// <summary>Scan page (SCR-02). Transient: a new instance is created for every scan.</summary>
+public sealed partial class ScanViewModel : ObservableObject, INavigationAware
+{
+    private readonly AppState _state;
+    private readonly NavigationService _navigation;
+    private readonly DialogService _dialogs;
+    private readonly Scanner _scanner;
+    private readonly IKnownPaths _knownPaths;
+    private readonly ILogger _log;
+    private readonly CancellationTokenSource _cancellation = new();
+    private readonly Progress<ScanProgress> _progress;   // created on the UI thread (G-09, G-10)
+
+    public ScanViewModel(AppState state, NavigationService navigation, DialogService dialogs,
+                         Scanner scanner, IKnownPaths knownPaths, ILogger log)
+    {
+        _state = state;
+        _navigation = navigation;
+        _dialogs = dialogs;
+        _scanner = scanner;
+        _knownPaths = knownPaths;
+        _log = log;
+        _progress = new Progress<ScanProgress>(OnProgress);
+    }
+
+    [ObservableProperty] private double _fraction;
+    [ObservableProperty] private string _filesText = "0 files";
+    [ObservableProperty] private string _foldersText = "0 folders";
+    [ObservableProperty] private string _sizeFoundText = "0 bytes";
+    [ObservableProperty] private string _elapsedText = "0:00";
+    [ObservableProperty] private string _currentPathText = "";
+    [ObservableProperty] private string _deniedText = "";
+
+    public async Task OnNavigatedToAsync()
+    {
+        try
+        {
+            EnvironmentInfo? environment = _state.Environment;
+            var options = new ScanOptions
+            {
+                RootPath = PathUtil.SystemDriveRoot,
+                IsElevated = System.Environment.IsPrivilegedProcess,
+                KnownPaths = _knownPaths,
+                OneDriveRoots = environment?.OneDriveAccounts.Select(a => a.UserFolder).ToList() ?? [],
+            };
+
+            ScanResult result = await _scanner.ScanAsync(options, _progress, _cancellation.Token);
+
+            _state.Scan = result;
+            _state.Volume = result.Volume;
+
+            await _navigation.NavigateTo<ExploreViewModel>();
+        }
+        catch (OperationCanceledException)
+        {
+            _log.Information("The scan was cancelled");
+            await GoHomeAsync();
+        }
+        catch (Exception ex)
+        {
+            _log.Error(ex, "The scan failed");
+            _dialogs.ShowError("The scan could not finish. Details are in the log file.");
+            await GoHomeAsync();
+        }
+    }
+
+    [RelayCommand]
+    private void Cancel()
+    {
+        _cancellation.Cancel();
+    }
+
+    private async Task GoHomeAsync()
+    {
+        try
+        {
+            await _navigation.NavigateTo<HomeViewModel>();
+        }
+        catch (Exception ex)
+        {
+            _log.Error(ex, "Could not return to Home after the scan");
+        }
+    }
+
+    private void OnProgress(ScanProgress progress)
+    {
+        Fraction = progress.Fraction;
+        FilesText = $"{progress.Files:N0} files";
+        FoldersText = $"{progress.Directories:N0} folders";
+        SizeFoundText = SizeFormatter.Format(progress.AllocatedBytes);
+        ElapsedText = progress.Elapsed.ToString(@"m\:ss");
+        CurrentPathText = TextShortener.MiddleEllipsis(progress.CurrentPath, 80);
+        DeniedText = progress.AccessDenied > 0 ? $"{progress.AccessDenied:N0} folders skipped (access denied)" : "";
+    }
+}

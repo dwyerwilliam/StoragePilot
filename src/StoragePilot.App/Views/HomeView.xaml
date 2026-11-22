@@ -1,0 +1,50 @@
+﻿<UserControl x:Class="StoragePilot.App.Views.HomeView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ctl="clr-namespace:StoragePilot.App.Controls"
+             xmlns:vm="clr-namespace:StoragePilot.App.ViewModels">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="24">
+            <TextBlock Text="Home" Style="{StaticResource PageTitle}"/>
+
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Text="Your system drive" Style="{StaticResource SectionTitle}"/>
+                    <ctl:DriveUsageBar TotalBytes="{Binding TotalBytes}" FreeBytes="{Binding FreeBytes}"/>
+                    <TextBlock Text="{Binding HealthText}" Style="{StaticResource Body}" Margin="0,8,0,0"/>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Text="This PC" Style="{StaticResource SectionTitle}"/>
+                    <TextBlock Text="Checking this PC…" Style="{StaticResource Body}"
+                               Visibility="{Binding IsDetecting, Converter={StaticResource BoolToVis}}"/>
+                    <TextBlock Text="{Binding AccountText}" Style="{StaticResource Body}"
+                               Visibility="{Binding IsDetected, Converter={StaticResource BoolToVis}}"/>
+                    <ItemsControl ItemsSource="{Binding ManagementLines}"
+                                  Visibility="{Binding IsDetected, Converter={StaticResource BoolToVis}}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding}" Style="{StaticResource Body}" Margin="0,2,0,0"/>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Text="{Binding LastScanText}" Style="{StaticResource Body}"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                        <Button Content="Analyze" Padding="16,6" Margin="0,0,8,0" Command="{Binding AnalyzeCommand}"/>
+                        <Button Content="Explore" Padding="16,6" Margin="0,0,8,0" Command="{Binding ExploreCommand}" IsEnabled="{Binding HasScan}"/>
+                        <Button Content="Restart as administrator" Padding="12,6" Margin="0,0,8,0"
+                                Command="{Binding RestartElevatedCommand}"
+                                Visibility="{Binding CanRestartElevated, Converter={StaticResource BoolToVis}}"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

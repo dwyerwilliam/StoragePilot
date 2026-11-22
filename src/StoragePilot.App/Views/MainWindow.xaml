@@ -1,8 +1,102 @@
-<Window x:Class="StoragePilot.App.Views.MainWindow"
+﻿<Window x:Class="StoragePilot.App.Views.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="clr-namespace:StoragePilot.App.ViewModels"
+        xmlns:views="clr-namespace:StoragePilot.App.Views"
         Title="Storage Pilot"
+        Width="1200"
+        Height="800"
         MinWidth="1100"
         MinHeight="700">
-    <Grid />
+    <Window.Resources>
+        <DataTemplate DataType="{x:Type vm:HomeViewModel}">
+            <views:HomeView/>
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type vm:ScanViewModel}">
+            <views:ScanView/>
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type vm:ExploreViewModel}">
+            <views:ExploreView/>
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type vm:SettingsViewModel}">
+            <views:SettingsView/>
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type vm:BannerViewModel}">
+            <Border Margin="16,8,16,0" Padding="12,8" CornerRadius="8"
+                    BorderThickness="1" BorderBrush="{DynamicResource SP.CardBorderBrush}"
+                    Background="{DynamicResource SP.CardBrush}">
+                <TextBlock Text="{Binding Text}" TextWrapping="Wrap" FontSize="14"/>
+            </Border>
+        </DataTemplate>
+    </Window.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <ItemsControl Grid.Row="0" ItemsSource="{Binding Banners}"/>
+
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="220"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <Grid Grid.Column="0" Margin="12">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <StackPanel Grid.Row="0">
+                    <Button Style="{StaticResource NavButton}" Command="{Binding NavigateHomeCommand}">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Style="{StaticResource IconText}" Text="{StaticResource Glyph.Home}"/>
+                            <TextBlock Text="Home" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource NavButton}" Command="{Binding NavigateExploreCommand}"
+                            IsEnabled="{Binding CanOpenExplore}" ToolTip="Open the scan results">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Style="{StaticResource IconText}" Text="{StaticResource Glyph.Folder}"/>
+                            <TextBlock Text="Explore" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource NavButton}" IsEnabled="False"
+                            ToolTip="Available in a later build">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Style="{StaticResource IconText}" Text="{StaticResource Glyph.Delete}"/>
+                            <TextBlock Text="Clean up" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource NavButton}" IsEnabled="False"
+                            ToolTip="Available in a later build">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Style="{StaticResource IconText}" Text="{StaticResource Glyph.History}"/>
+                            <TextBlock Text="History" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+
+                <Button Grid.Row="2" Style="{StaticResource NavButton}" Command="{Binding NavigateSettingsCommand}">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource IconText}" Text="{StaticResource Glyph.Settings}"/>
+                        <TextBlock Text="Settings" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+            </Grid>
+
+            <ContentControl Grid.Column="1" Content="{Binding Navigation.CurrentPage}"/>
+        </Grid>
+
+        <StatusBar Grid.Row="2">
+            <StatusBarItem>
+                <TextBlock Text="Storage Pilot"/>
+            </StatusBarItem>
+        </StatusBar>
+    </Grid>
 </Window>

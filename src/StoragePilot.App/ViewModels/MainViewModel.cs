@@ -1,0 +1,165 @@
+﻿using System.IO;
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Serilog;
+using StoragePilot.App.Services;
+using StoragePilot.Core.Platform;
+
+namespace StoragePilot.App.ViewModels;
+
+/// <summary>Shell view model: owns navigation and the banner list (§18.4).</summary>
+public sealed partial class MainViewModel : ObservableObject
+{
+    private readonly AppState _state;
+    private readonly DialogService _dialogs;
+    private readonly SettingsService _settings;
+    private readonly ILogger _log;
+
+    public MainViewModel(AppState state, NavigationService navigation, DialogService dialogs, SettingsService settings, ILogger log)
+    {
+        _state = state;
+        _dialogs = dialogs;
+        _settings = settings;
+        _log = log;
+        Navigation = navigation;
+        _state.PropertyChanged += (_, _) =>
+        {
+            RefreshBanners();
+            OnPropertyChanged(nameof(CanOpenExplore));
+        };
+    }
+
+    public NavigationService Navigation { get; }
+
+    public ObservableCollection<BannerViewModel> Banners { get; } = new();
+
+    /// <summary>Explore needs a scan (§18.4).</summary>
+    public bool CanOpenExplore => _state.Scan is not null;
+
+    /// <summary>Shows Home when the window opens (§18.2 step 4).</summary>
+    public async Task StartAsync()
+    {
+        try
+        {
+            await Navigation.NavigateTo<HomeViewModel>();
+        }
+        catch (Exception ex)
+        {
+            _log.Error(ex, "Could not show the Home page");
+            _dialogs.ShowError("Storage Pilot hit an unexpected problem. Details are in the log file.");
+        }
+    }
+
+    [RelayCommand]
+    private async Task NavigateExploreAsync()
+    {
+        try
+        {
+            if (CanOpenExplore)
+            {
+                await Navigation.NavigateTo<ExploreViewModel>();
+            }
+        }
+        catch (Exception ex)
+        {
+            _log.Error(ex, "Navigation to Explore failed");
+            _dialogs.ShowError("Storage Pilot hit an unexpected problem. Details are in the log file.");
+        }
+    }
+
+    [RelayCommand]
+    private async Task NavigateSettingsAsync()
+    {
+        try
+        {
+            await Navigation.NavigateTo<SettingsViewModel>();
+        }
+        catch (Exception ex)
+        {
+            _log.Error(ex, "Navigation to Settings failed");
+            _dialogs.ShowError("Storage Pilot hit an unexpected problem. Details are in the log file.");
+        }
+    }
+
+    /// <summary>
+    /// Stores the window position for the next start (§18.6). Keeps the previous value when the bounds are not usable.
+    /// Never throws, so closing the window always continues.
+    /// </summary>
+    public void SaveWindowPlacement(double left, double top, double width, double height, bool isMaximized)
+    {
+        try
+        {
+            if (!WindowPlacementSettings.IsUsable(left, top, width, height))
+            {
+                _log.Warning("Window bounds are not usable ({Left}, {Top}, {Width}, {Height}). Keeping the previous placement",
+                    left, top, width, height);
+                return;
+            }
+
+            _settings.Save(_settings.Current with
+            {
+                Window = new WindowPlacementSettings(left, top, width, height, isMaximized),
+            });
+        }
+        catch (Exception ex)
+        {
+            _log.Warning(ex, "Could not save the window placement. Closing continues");
+        }
+    }
+
+    [RelayCommand]
+    private async Task NavigateHomeAsync()
+    {
+        try
+        {
+            await Navigation.NavigateTo<HomeViewModel>();
+        }
+        catch (Exception ex)
+        {
+            _log.Error(ex, "Navigation to Home failed");
+            _dialogs.ShowError("Storage Pilot hit an unexpected problem. Details are in the log file.");
+        }
+    }
+
+    /// <summary>Rebuilds the banner list. Runs on the UI thread because AppState is set there (G-10).</summary>
+    public void RefreshBanners()
+    {
+        try
+        {
+            Banners.Clear();
+            EnvironmentInfo? environment = _state.Environment;
+
+            if (environment is not null && environment.IsOverTheShoulder)
+            {
+                string signedIn = environment.InteractiveUser?.DisplayName ?? "your account";
+                Banners.Add(new BannerViewModel(BannerKind.OverTheShoulder,
+                    $"Storage Pilot is running as {environment.ProcessUserName}, not as {signedIn}. " +
+                    "Your own files are cleaned in your profile. Machine cleanup uses this administrator account."));
+            }
+
+            if (_state.Scan?.IsStale == true)
+            {
+                Banners.Add(new BannerViewModel(BannerKind.StaleScan,
+                    "Your scan is out of date after a cleanup. Scan again to see current sizes."));
+            }
+
+            if (environment is not null && environment.Management.FsLogixProfiles)
+            {
+                Banners.Add(new BannerViewModel(BannerKind.FsLogix,
+                    "FSLogix profile containers are in use. Profile files are managed by FSLogix. Check with your IT team before you clean them."));
+            }
+
+            if (environment is not null &&
+                (environment.Management.CitrixVda || environment.Management.AzureVirtualDesktop))
+            {
+                Banners.Add(new BannerViewModel(BannerKind.VirtualDesktop,
+                    "This PC is a virtual desktop. Changes to the system disk may be reset or shared with other users."));
+            }
+        }
+        catch (Exception ex)
+        {
+            _log.Error(ex, "Could not refresh the banners");
+        }
+    }
+}

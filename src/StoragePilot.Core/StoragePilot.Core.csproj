@@ -11,5 +11,6 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="StoragePilot.Core.Tests" />
+    <InternalsVisibleTo Include="StoragePilot" />   <!-- the App assembly: ShellService and FileTypeDescriptionService call NativeMethods. Phase 5 adds this line. -->
   </ItemGroup>
 </Project>

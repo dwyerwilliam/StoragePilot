@@ -1,0 +1,36 @@
+using System.Windows;
+
+namespace StoragePilot.App.Services;
+
+/// <summary>Modal message boxes owned by the main window (§18.4.1).</summary>
+public sealed class DialogService
+{
+    public void ShowError(string message)
+    {
+        Show(message, MessageBoxButton.OK, MessageBoxImage.Error);
+    }
+
+    public void ShowInfo(string message)
+    {
+        Show(message, MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    /// <summary>OK/Cancel question. Returns true on OK.</summary>
+    public bool Confirm(string title, string message)
+    {
+        return ShowWithTitle(message, title, MessageBoxButton.OKCancel, MessageBoxImage.Question) == MessageBoxResult.OK;
+    }
+
+    private static void Show(string message, MessageBoxButton buttons, MessageBoxImage icon)
+    {
+        ShowWithTitle(message, "Storage Pilot", buttons, icon);
+    }
+
+    private static MessageBoxResult ShowWithTitle(string message, string title, MessageBoxButton buttons, MessageBoxImage icon)
+    {
+        Window? owner = Application.Current?.MainWindow;
+        return owner is null
+            ? MessageBox.Show(message, title, buttons, icon)
+            : MessageBox.Show(owner, message, title, buttons, icon);
+    }
+}
