@@ -483,3 +483,6 @@ $RECYCLE.BIN/
 
 artifacts/
 *.intunewin
+
+# Claude Code agent worktrees
+.claude/worktrees/
