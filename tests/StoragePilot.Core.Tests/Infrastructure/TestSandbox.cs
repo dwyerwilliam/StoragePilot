@@ -1,4 +1,8 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
+using StoragePilot.Core.Native;
+using StoragePilot.Core.Safety;
+using Xunit;
 
 namespace StoragePilot.Core.Tests.Infrastructure;
 
@@ -75,8 +79,24 @@ public sealed class TestSandbox : IDisposable
         return link;
     }
 
+    /// <summary>Test-only hard link through NativeMethods.CreateHardLinkW (§22.2).</summary>
+    public string CreateHardLink(string relativeNew, string existingFullPath)
+    {
+        var newPath = PathOf(relativeNew);
+        if (!NativeMethods.CreateHardLinkW(newPath, existingFullPath, IntPtr.Zero))
+        {
+            throw new System.ComponentModel.Win32Exception(Marshal.GetLastPInvokeError(), "CreateHardLinkW failed.");
+        }
+
+        return newPath;
+    }
+
     public FileStream LockFile(string fullPath) =>
         new(fullPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+
+    /// <summary>Fails the test if a path escaped the sandbox (G-06, §22.2).</summary>
+    public void AssertInside(string path) =>
+        Assert.True(PathUtil.IsSameOrUnder(PathUtil.Normalize(path), Root), $"Path escaped sandbox: {path}");
 
     public void Dispose()
     {
