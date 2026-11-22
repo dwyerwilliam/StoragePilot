@@ -4254,7 +4254,7 @@ public sealed partial class TreeRowViewModel : ObservableObject
 - `TreemapRoot` (`DirectoryNode`, starts at `scan.Root`) is what the treemap shows. `Breadcrumbs` (`ObservableCollection<DirectoryNode>`) holds the chain from `scan.Root` to `TreemapRoot`.
 - `ZoomCommand(DirectoryNode)` sets `TreemapRoot`. `ZoomOutCommand` goes to the parent (disabled at the scan root). `NavigateBreadcrumbCommand(DirectoryNode)` jumps to that crumb.
 - Zoom changes **only** the treemap. The tree keeps its rows; selection still syncs.
-- `ColorMode` toggle (Category / File type). `ShowFreeSpace` and `ShowUnknownSpace` toggles are visible only while `TreemapRoot == scan.Root`; elsewhere the treemap gets `false` for both.
+- `ColorMode` toggle (Category / File type). `ShowFreeSpace` and `ShowUnknownSpace` toggles are visible only while `TreemapRoot == scan.Root`; elsewhere the treemap gets `false` for both. Defaults: `ShowUnknownSpace = true` (it is part of used space), `ShowFreeSpace = false` (on a mostly empty drive it would dwarf the content).
 - `IsDarkTheme` mirrors `ThemeService.IsDark` (update on `ThemeChanged`) and binds to the treemap.
 
 **Search** (`TreeGridViewModel.ApplyFilter(string? text)`, debounced 300 ms in `ExploreViewModel`):
@@ -4287,6 +4287,8 @@ public sealed record UserSettings
     public WindowPlacementSettings? Window { get; init; }
 }
 ```
+**Window placement.** Save on close from `Window.RestoreBounds` plus `WindowState == Maximized`, but **only** if `Left`, `Top`, `Width` and `Height` are all finite (`double.IsFinite`) and `Width > 0 && Height > 0`. `RestoreBounds` is `Rect.Empty` (infinite values) for a window that was never moved or resized, and `System.Text.Json` throws on infinity or NaN. Otherwise keep the previous `Window` value. On restore, apply the saved rectangle only if it is finite, at least `MinWidth` × `MinHeight`, and intersects `SystemParameters.VirtualScreenLeft/Top/Width/Height`; otherwise use the default size and center on screen. Saving settings on close must never throw: wrap it in `try/catch`, log a Warning, and continue closing.
+
 `ThemeChoice` and `WindowPlacementSettings` live in `UserSettings.cs` (small types used only with it, G-21). Stored as `%LOCALAPPDATA%\StoragePilot\settings.json` (`AppPaths.SettingsFile`) via an App-level `AppJsonContext` (source-generated, in `Services/AppJsonContext.cs`). A corrupt file is logged, renamed to `settings.bad.json`, and defaults are used.
 
 #### 18.6.1 How settings affect rules
