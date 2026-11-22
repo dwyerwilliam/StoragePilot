@@ -247,7 +247,7 @@ StoragePilot/
 │  │  ├─ Safety/
 │  │  │  ├─ PathUtil.cs
 │  │  │  ├─ DenyList.cs
-│  │  │  ├─ SafetyVerdict.cs
+│  │  │  ├─ SafetyVerdict.cs          (also DeleteIntent)
 │  │  │  └─ PathSafetyGuard.cs
 │  │  ├─ Cleanup/
 │  │  │  ├─ CleanupPlan.cs
@@ -261,11 +261,12 @@ StoragePilot/
 │  │  │  ├─ ExecutorRegistry.cs
 │  │  │  ├─ IMachineActionHost.cs
 │  │  │  ├─ InProcessMachineActionHost.cs
+│  │  │  ├─ PendingMachineActionHost.cs   (Phase 7 only; Phase 8 deletes it)
 │  │  │  ├─ CleanupRunner.cs
 │  │  │  ├─ CleanupMutex.cs
-│  │  │  ├─ FileDeleter.cs             (ONLY place for File.Delete / Directory.Delete)
+│  │  │  ├─ FileDeleter.cs             (also DeleteOutcome; ONLY place for File.Delete / Directory.Delete)
 │  │  │  ├─ RecycleBin.cs              (ONLY place for SHFileOperationW / SHEmptyRecycleBinW)
-│  │  │  ├─ SafeTreeWalker.cs
+│  │  │  ├─ SafeTreeWalker.cs          (also WalkedFile)
 │  │  │  ├─ SystemAbstractions/
 │  │  │  │  ├─ ISystemToolRunner.cs
 │  │  │  │  ├─ SystemToolRunner.cs     (ONLY place for Process.Start in Core)
@@ -336,7 +337,7 @@ StoragePilot/
 │     │  ├─ UserSettings.cs
 │     │  ├─ AppJsonContext.cs
 │     │  ├─ ThemeService.cs
-│     │  ├─ CleanupSessionFactory.cs
+│     │  ├─ CleanupSessionFactory.cs   (also CleanupSession)
 │     │  └─ FileTypeDescriptionService.cs
 │     ├─ ViewModels/
 │     │  ├─ MainViewModel.cs
@@ -2325,7 +2326,11 @@ Custom rules from policy (`CustomRulesFile`) are **v1.1**. Do not implement them
    | `DiskCleanupHandlers` | `handlers` (non-empty, `|`-separated) |
    | `OneDriveFreeUpSpace` | `minDaysSinceWrite` (int ≥ 1) |
    | `RemoveUserProfiles` | `minDaysUnused` (int ≥ 30) |
-9. **Deny-list check:** for actions that delete files (`DeleteMatchingFiles`, `DeleteItems`, `RecycleItems`, `WindowsUpdateCache`), every target, resolved with `SystemKnownPaths` and a dummy profile `{UsersRoot}\__validator__` (wildcards replaced with `x`), must pass `DenyList.IsRootAllowed` (§14.3). Build that `DenyList` with the dummy profile in its profile-folder list, so the profile-relative entries apply. This catches a rule that accidentally points into a protected area.
+9. **Deny-list check:** for actions that delete files (`DeleteMatchingFiles`, `DeleteItems`, `RecycleItems`, `WindowsUpdateCache`), every target, resolved with the `paths` argument (`SystemKnownPaths` in production) and a dummy profile `{UsersRoot}\__validator__` (wildcards replaced with `x`), must pass `DenyList.IsRootAllowed` (§14.3). Build that `DenyList` with the dummy profile in its profile-folder list, so the profile-relative entries apply. This catches a rule that accidentally points into a protected area. Exact steps:
+   - Dummy profile: `new UserProfileInfo("S-1-5-21-0-0-0-1000", "__validator__", Path.Join(paths.UsersRoot, "__validator__"), IsInteractiveUser: false, IsProcessUser: false)`.
+   - Resolver: `new PathTokenResolver(paths, [])` (no OneDrive accounts; no file-deleting rule uses `{OneDrive}`).
+   - For each target: `template = target.Path.Replace('*', 'x').Replace('?', 'x')`, then `resolver.Resolve(template, dummyProfile)`. Each resolved path must pass `IsRootAllowed`. Error text: `"{ruleId}: target '{target.Path}' resolves to protected location '{resolved}'"`.
+   - The real catalog passes this check (the orchestrator verified all 48 file-deleting targets against §14.3 by hand).
 
 A unit test loads the real embedded catalog and asserts zero validation errors (§22.3).
 
@@ -3279,6 +3284,7 @@ public sealed record ActionResult
     public long ItemsSkipped { get; init; }
     public Dictionary<SkipReason, long> SkipCounts { get; init; } = new();
     public IReadOnlyList<SkippedItem> SkippedSamples { get; init; } = [];   // first 100
+    public IReadOnlyList<ApprovedItem> DoneItems { get; init; } = [];      // PerItem executors only: the items that were removed (for audit Item records)
     public string? Message { get; init; }                                    // user-facing
     public TimeSpan Duration { get; init; }
 }
@@ -3308,7 +3314,8 @@ public static class CleanupPlanBuilder
 }
 ```
 - One `CleanupAction` per selected finding. Skip any finding whose status is not `Available` or `NeedsAdmin`, and any `InfoOnly` finding.
-- `ProfileSids` = the SIDs in `finding.Profiles`. `TargetUserSid` = `environment.TargetUserProfile.Sid`.
+- `PlanId = Guid.NewGuid()`, `CreatedUtc = DateTime.UtcNow`, `CreatedBySid = environment.ProcessUserSid`.
+- `ProfileSids` = the SIDs in `finding.Profiles`. `TargetUserSid` = `environment.TargetUserProfile?.Sid ?? environment.ProcessUserSid`.
 - `PerItem` rules: `ApprovedItems` = the selected items (`Kind`, `Path`, `Bytes`, `LogicalBytes`, `LastWriteFileTime`, `ExternalId`). A PerItem finding with no selected items is skipped.
 - `DeleteMode` = the catalog's value, except `RecycleItems` with `personalFilesMode == Permanent` (§18.6.1).
 
@@ -3326,7 +3333,8 @@ public interface IMachineActionHost
 public sealed class CleanupRunner
 {
     public CleanupRunner(ExecutorRegistry executors, RuleCatalog catalog, IMachineActionHost machineHost,
-                         AuditLog audit, Serilog.ILogger log) { … }
+                         PreconditionChecker preconditions, AuditLog audit, Serilog.ILogger log,
+                         string mutexName = CleanupMutex.DefaultName) { … }   // tests pass a unique mutexName
 
     public Task<CleanupSessionResult> RunAsync(CleanupPlan plan, CleanupExecutionContext context,
         IProgress<ActionProgress> progress, CancellationToken stopAfterCurrentItem) { … }
@@ -3342,13 +3350,62 @@ public sealed class CleanupRunner
 3. Order: user-scope actions first, then machine actions, with `LongRunning` rules last within each group. Use a stable sort.
 4. `FreeBytesBefore = VolumeInfo.Read(...).FreeBytes`.
 5. Run user actions with `ExecuteDirectAsync`. For each: check `stopAfterCurrentItem` (if set → `NotRun`), **re-check preconditions** (fail → `Blocked`), run the executor, and catch any `Exception` → `Failed` (logged).
-6. Machine actions: `context.Environment.IsElevated` ⇒ `ExecuteDirectAsync`. Otherwise `machineHost.RunAsync` (§16).
-7. `FreeBytesAfter`, write audit records (§20), and release the mutex in `finally`.
+6. Machine actions: `context.Environment.IsElevated` ⇒ `ExecuteDirectAsync`. Otherwise `machineHost.RunAsync` (§16). **Phase 7:** machine executors do not exist yet, so **every** machine action goes to `machineHost` (the temporary `PendingMachineActionHost`, below), even when elevated. Phase 8 adds the elevated branch.
+7. `FreeBytesAfter = VolumeInfo.Read(PathUtil.SystemDriveRoot).FreeBytes`, write audit records (§20.3), and release the mutex in `finally`.
+
+In `ExecuteDirectAsync`, `executors.Find(action.ActionType)` returning `null` ⇒ `NotRun` with the message `"Not available in this build."`, logged as Error.
+
+**`CleanupMutex`** (`Cleanup/CleanupMutex.cs`). It is a named **`Semaphore`**, not a `Mutex`: a `Mutex` must be released on the thread that acquired it, and `RunAsync` resumes on other threads after each `await` (releasing it would throw `ApplicationException`).
+```csharp
+public sealed class CleanupMutex : IDisposable
+{
+    public const string DefaultName = @"Global\StoragePilot.Cleanup";
+    private readonly Semaphore _semaphore;
+    private bool _held;
+
+    public CleanupMutex(string name = DefaultName)
+    {
+        _semaphore = new Semaphore(initialCount: 1, maximumCount: 1, name);   // opens the existing one if another process created it
+    }
+
+    /// <summary>Zero timeout: true if this session may run.</summary>
+    public bool TryAcquire()
+    {
+        _held = _semaphore.WaitOne(0);
+        return _held;
+    }
+
+    public void Dispose()
+    {
+        if (_held)
+        {
+            _semaphore.Release();
+            _held = false;
+        }
+
+        _semaphore.Dispose();
+    }
+}
+```
+`RunAsync` does `using var mutex = new CleanupMutex(_mutexName);` and returns the all-`NotRun` session when `TryAcquire()` is false.
+
+**`ExecutorRegistry`** (`Cleanup/ExecutorRegistry.cs`):
+```csharp
+public sealed class ExecutorRegistry
+{
+    /// <summary>Throws InvalidOperationException if two executors share an ActionType.</summary>
+    public ExecutorRegistry(IEnumerable<ICleanupExecutor> executors) { … }
+
+    public ICleanupExecutor? Find(ActionType type);
+}
+```
+
+**`PendingMachineActionHost`** (`Cleanup/PendingMachineActionHost.cs`, Phase 7 only; Phase 8 deletes it): `RunAsync` returns, for each action, `new ActionResult { RuleId = action.RuleId, Outcome = ActionOutcome.NotRun, Message = "Needs administrator." }`. It runs nothing.
 
 ### 15.3 The only two deleters
 **`FileDeleter`** (the only class allowed to call `File.Delete` / `Directory.Delete`):
 ```csharp
-internal sealed class FileDeleter
+public sealed class FileDeleter
 {
     public FileDeleter(PathSafetyGuard guard, bool dryRun, Serilog.ILogger log) { … }
 
@@ -3356,8 +3413,9 @@ internal sealed class FileDeleter
     public DeleteOutcome DeleteEmptyDirectory(string fullPath, IReadOnlyList<string> allowedRoots, DeleteIntent intent);
 }
 
-internal readonly record struct DeleteOutcome(bool Deleted, SkipReason? Reason, string? Detail);
+public readonly record struct DeleteOutcome(bool Deleted, SkipReason? Reason, string? Detail);
 ```
+Both are `public` because the public `CleanupExecutionContext` exposes `Deleter` as a `required` member (C# rejects a public type with a less visible `required` member, CS9032/CS0053). Every call still goes through the guard in step 1, so this adds no way around it.
 `DeleteFile` steps:
 1. `guard.CheckDelete(fullPath, allowedRoots, intent)`. Denied ⇒ `(false, Protected, reason)`.
 2. If `dryRun` ⇒ `(true, null, "dry run")`.
@@ -3382,6 +3440,8 @@ public sealed class RecycleBin
 }
 ```
 - `MoveToRecycleBin` requires a verdict the caller obtained from `CheckDelete` or `CheckManualRecycle`. If `!verdict.Allowed` ⇒ `Protected`.
+- **Dry run:** after the verdict and length checks, `dryRun` ⇒ return `(true, null, "dry run")` without calling `SHFileOperationW`. `Empty` with `dryRun` ⇒ return `true` without calling `SHEmptyRecycleBinW`. `Query` always runs (it changes nothing).
+- **Tests:** no test may construct `RecycleBin` with `dryRun: false`. That would move sandbox files into, or empty, the developer's real Recycle Bin.
 - If `fullPath.Length >= 260` ⇒ `PathTooLong` (`SHFileOperationW` doesn't support long paths).
 - Run `SHFileOperationW` on a **dedicated STA thread** (`new Thread(…) { IsBackground = true }` with `SetApartmentState(ApartmentState.STA)`, then `Join()`), with `wFunc = FO_DELETE`, `pFrom = fullPath + "\0"` (the marshaller adds the second null), and `fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT | FOF_WANTNUKEWARNING`.
 - A return value of 0 with `fAnyOperationsAborted == false` ⇒ deleted. If `fAnyOperationsAborted` is true ⇒ `CancelledByUser` (the user answered "No" to the "too big for the Recycle Bin" warning). Non-zero ⇒ `Other`, and log the code in hex (these are legacy shell codes, not Win32 codes).
@@ -4132,6 +4192,28 @@ public static class Program
 | Transient | `ScanViewModel`, `ConfirmViewModel`, `ProgressViewModel`, `ResultsViewModel` |
 
 `CleanupSessionFactory` builds the per-session objects that depend on the detected environment: `DenyList`, `PathSafetyGuard`, `FileDeleter`, `PathTokenResolver`, `TargetExpander`, `CleanupExecutionContext`, `IMachineActionHost` (`InProcessMachineActionHost` when elevated, otherwise `WorkerClient`) and `CleanupRunner`. It also provides `CreateManualGuard()` for Explore.
+```csharp
+namespace StoragePilot.App.Services;
+
+public sealed record CleanupSession(CleanupRunner Runner, CleanupExecutionContext Context);
+
+public sealed class CleanupSessionFactory
+{
+    public CleanupSessionFactory(IKnownPaths paths, PolicySettings policy, RuleCatalog catalog, ExecutorRegistry executors,
+                                 PreconditionChecker preconditions, RecycleBin recycleBin, AuditLog audit,
+                                 SettingsService settings, Serilog.ILogger log) { … }
+
+    /// <summary>A fresh guard (its link cache lives for one session), deleter, resolver, expander, context and runner.</summary>
+    public CleanupSession Create(EnvironmentInfo env, IntPtr ownerWindow);
+
+    /// <summary>A guard for Explore's manual Move to Recycle Bin (§14.6).</summary>
+    public PathSafetyGuard CreateManualGuard(EnvironmentInfo env);
+}
+```
+- `DenyList`: `paths`, `env.Profiles.Select(p => p.ProfilePath).ToList()`, `env.OneDriveAccounts.Select(a => a.UserFolder).ToList()`.
+- User exclusions: `settings.Load().Exclusions` (read at session start, so a new exclusion applies to the next cleanup).
+- `PathTokenResolver(paths, env.OneDriveAccounts)`, `TargetExpander(log)`, `FileDeleter(guard, dryRun: false, log)`, `NowUtc = DateTime.UtcNow`, `OwnerWindow = ownerWindow`, `RecycleBin = recycleBin`.
+- **Phase 7:** the machine host is always `new PendingMachineActionHost()` (§15.2). Phase 8 replaces it with `InProcessMachineActionHost` / `WorkerClient`.
 
 ### 18.4 Shell and navigation
 - `MainWindow.xaml`: a two-column grid. On the left, a `ListBox` of nav items (icon and text: Home, Clean up, Explore, History; Settings pinned at the bottom). On the right, a banner `ItemsControl` (top) plus `ContentControl Content="{Binding CurrentPage}"`. A status bar sits at the bottom.
@@ -4218,8 +4300,13 @@ public sealed partial class AppState : ObservableObject
     [ObservableProperty] private bool _isCleanupRunning;
     [ObservableProperty] private string? _focusRuleId;    // set by Explore "Why is this here?"; the Plan opens that finding, then clears it (Phase 6)
     [ObservableProperty] private NodeRef? _focusNode;     // set by Plan "Show in Explore"; Explore focuses that node, then clears it (Phase 6)
+    [ObservableProperty] private CleanupPlan? _pendingPlan; // set by Plan after Confirm; Progress takes it, then clears it (Phase 7)
+
+    /// <summary>The running session's stop request. Progress creates it; MainWindow.Closing and Stop cancel it (Phase 7).</summary>
+    public CancellationTokenSource? CleanupStop { get; set; }
 }
 ```
+`NavigationService.NavigateTo<T>()` takes no arguments, so pages hand data to the next page through `AppState` (`FocusRuleId`, `FocusNode`, `PendingPlan`).
 
 ### 18.6 Pages
 **HomeView / HomeViewModel (SCR-01)**
@@ -4241,7 +4328,8 @@ public sealed partial class AppState : ObservableObject
 - `IsSelectable` = status `Available` or `NeedsAdmin` (with elevation allowed), and not `InfoOnly`, and not report-only.
 - **PerItem findings:** the row checkbox shows checked when at least one item is selected. Items are selected in the details panel (none preselected). Ticking the row while no item is selected opens the details panel and leaves the box unchecked. Unchecking the row clears all items.
 - Header: `TotalSelectedBytes`, `HasUnknownSelected` ("+ more"), `ProjectedFreeBytes`, and a footnote when Recycle Bin items are included: "Includes {X} moved to the Recycle Bin. Empty it to free that space."
-- `CleanCommand`: builds a `CleanupPlan` with `CleanupPlanBuilder` (Core, §15.1) and opens `ConfirmDialog`. On OK, navigates to Progress with the plan.
+- `CleanCommand`: builds a `CleanupPlan` with `CleanupPlanBuilder` (Core, §15.1) and opens `ConfirmDialog` through `DialogService.ShowConfirmCleanup(new ConfirmViewModel(plan, selectedFindings))` (`selectedFindings`: the `Finding` of every action in the plan, for titles, sizes, `Consequence` and `LongRunning`). On OK: `AppState.PendingPlan = plan`, then navigate to Progress. Disabled while nothing is selected or `AppState.IsCleanupRunning`.
+- `DialogService.ShowConfirmCleanup(ConfirmViewModel vm)` returns `new ConfirmDialog { Owner = Application.Current.MainWindow, DataContext = vm }.ShowDialog() == true`.
 - `RetryCommand` re-runs `PreconditionChecker` for that finding and updates its status in place.
 
 **FindingDetailsPanel (part of PlanView, a right-hand column, visible when a finding is open)**
@@ -4253,10 +4341,13 @@ public sealed partial class AppState : ObservableObject
 
 **ConfirmDialog / ConfirmViewModel (SCR-04)**: a modal `Window` (`Owner = MainWindow`, `WindowStartupLocation = CenterOwner`, `ResizeMode = NoResize`, `SizeToContent = Height`, `Width = 560`). Groups: Permanent, Recycle Bin, Administrator, Long-running. `Acknowledgements` (one per Advanced finding, each with `Text = "I understand: " + rule.Consequence` and `IsChecked`). `RequiresTypedConfirmation` (stale profiles) with `TypedText`. `CanConfirm` = all acknowledged and (`!RequiresTypedConfirmation` or `TypedText == "REMOVE"`, case-sensitive).
 
-**ProgressView / ProgressViewModel (SCR-05)**: `Rows` (`ActionRowViewModel`: title, status, freed text, items text, message), `OverallFraction`, `FreedSoFarText`, `StopCommand`. On navigated: `AppState.IsCleanupRunning = true`, create the session via `CleanupSessionFactory`, `await runner.RunAsync(...)`, then set `AppState.LastCleanup`, `Scan.IsStale = true`, `IsCleanupRunning = false`, and navigate to Results. `MainWindow.Closing`: if `IsCleanupRunning`, ask "Cleaning is in progress. Stop after the current item?" On Yes, request the stop and set `e.Cancel = true`; the window can be closed once cleanup ends.
+**ProgressView / ProgressViewModel (SCR-05)**: `Rows` (`ActionRowViewModel`: title, status, freed text, items text, message), `OverallFraction`, `FreedSoFarText`, `StopCommand`. On navigated: take `AppState.PendingPlan` (null ⇒ navigate to Plan) and clear it, set `AppState.CleanupStop = new CancellationTokenSource()` and `AppState.IsCleanupRunning = true`, create the session with `CleanupSessionFactory.Create(env, shell.MainWindowHandle)`, `await session.Runner.RunAsync(plan, session.Context, progress, AppState.CleanupStop.Token)`, then set `AppState.LastCleanup`, `Scan.IsStale = true`, and navigate to Results. In `finally`: `IsCleanupRunning = false`, dispose and clear `CleanupStop`. `StopCommand` calls `AppState.CleanupStop?.Cancel()` (stop after the current item).
+- `ShellService.MainWindowHandle` (`IntPtr`): `new WindowInteropHelper(Application.Current.MainWindow).Handle`, read on the UI thread; `IntPtr.Zero` if there is no window.
+
+`MainWindow.Closing`: `MainWindow.OnClosing` first asks `MainViewModel.CanClose()`. If it returns false, set `e.Cancel = true` and return **without** saving the window placement. `CanClose()`: if `!AppState.IsCleanupRunning` ⇒ true. Otherwise ask `DialogService.Confirm("Storage Pilot", "Cleaning is in progress. Stop after the current item?")`; on Yes call `AppState.CleanupStop?.Cancel()`; return false either way. The window can be closed once cleanup ends.
 
 **ResultsView / ResultsViewModel (SCR-06)**: before/after `DriveUsageBar`s, `HeadlineText`, `Results` rows with expandable skip reasons, and next-step cards:
-- **Empty Recycle Bin**: visible if the process user is the interactive user and `RecycleBin.Query` > 0. Confirm, then run `EmptyRecycleBinExecutor` as a one-action plan.
+- **Empty Recycle Bin**: visible if the process user is the interactive user and `RecycleBin.Query` > 0. Confirm, then run a one-action plan for the catalog rule `user.recycle-bin` (`EmptyRecycleBin`) through `CleanupSessionFactory.Create(...).Runner` (so it gets the mutex, validation and audit), and refresh the Results numbers.
 - **IT handoff**: visible if any result is `NotRun` because of elevation or UAC, or any machine finding was unselectable because of `DisableElevation`. `CopySummaryCommand` (`TicketSummaryWriter` → `Clipboard.SetText` on the UI thread). `OpenHelpdeskCommand` is visible only if `policy.HelpdeskUrl` starts with `https://`.
 - `RescanCommand` and `ExportReportCommand`.
 
@@ -4314,7 +4405,8 @@ Selection sync: `SelectionService.Selected` (`NodeRef?`) is the single source of
 `FindingRootIndex` (in ExploreViewModel): after evaluation, collect `(rootPath, Finding)` pairs for every expanded target root of every finding that is not `NotApplicable` or `DisabledByPolicy`. A row's `RuleBadge` = "Cleanable: {title}" (or "Explains: {title}" for InfoOnly) for the longest root that `IsSameOrUnder` matches the row's path.
 
 Context menu: Open in File Explorer, Copy path, Properties (`SHObjectProperties(hwnd, SHOP_FILEPATH, path, null)`), Why is this here?, Move to Recycle Bin…, Exclude from cleanup.
-- **Move to Recycle Bin** is enabled when `guard.CheckManualRecycle(...)` is allowed (computed on selection change, with the reason as a tooltip when disabled). Confirm with path, size and any OneDrive warning. Then `RecycleBin.MoveToRecycleBin`. On success: `scan.ApplyRemoval(node)`, refresh the tree rows (reload while preserving the expanded set), re-render the treemap, and write an audit record of type `ManualRecycle`.
+- **Move to Recycle Bin** is enabled when `guard.CheckManualRecycle(...)` is allowed (computed on selection change, with the reason as a tooltip when disabled). Confirm with path, size and any OneDrive warning. Then `RecycleBin.MoveToRecycleBin`. On success: `scan.ApplyRemoval(node)`, refresh the tree rows (reload while preserving the expanded set), re-render the treemap, and write an audit record of type `ManualRecycle`. The guard comes from `CleanupSessionFactory.CreateManualGuard(env)`, built once per scan.
+- **Exclude from cleanup**: adds the selected path to `UserSettings.Exclusions` (if not already there, compared with `PathUtil.PathEquals`) and saves the settings. Then show the info "Storage Pilot will never clean this. Plan sizes update after the next scan." The next cleanup session reads the new exclusion (§18.3).
 
 **HistoryView / HistoryViewModel (SCR-08)**: `Sessions` from `AuditLog.ReadSessions()` (newest first). Selecting one shows its results. Export and Open log folder.
 
@@ -4585,6 +4677,32 @@ Files (JSON Lines, UTF-8, one record per line):
 Bulk rules (`DeleteMatchingFiles`) write **one** `Action` record with totals plus up to 100 skipped samples, never one record per deleted temp file.
 
 `AuditLog` writes with `FileMode.Append`, `FileShare.Read`, under a `lock`, flushing per record. `ReadSessions()` skips malformed lines, logging a Warning.
+
+```csharp
+namespace StoragePilot.Core.Logging;
+
+public sealed class AuditLog
+{
+    /// <summary>machineAuditFolder is null until Phase 8 (and when MachineAuditEnabled is 0).</summary>
+    public AuditLog(string userAuditFolder, string? machineAuditFolder, Serilog.ILogger log) { … }
+
+    public void Write(AuditRecord record, bool machine = false);              // audit-YYYYMM.jsonl (UTC month of TimestampUtc)
+    public void WriteSession(SessionSummaryRecord record, bool machine = false); // sessions.jsonl
+    public IReadOnlyList<SessionSummaryRecord> ReadSessions();               // user folder, file order
+}
+```
+- **One line per record.** The shared `StoragePilotJsonContext` has `WriteIndented = true`, which would split a record over many lines. `AuditLog` keeps one compact context: `private static readonly StoragePilotJsonContext Compact = new(new JsonSerializerOptions(StoragePilotJsonContext.Default.Options) { WriteIndented = false });` and serializes with `Compact.AuditRecord` / `Compact.SessionSummaryRecord`.
+- `machine: true` with a null machine folder ⇒ write nothing (no exception).
+- Create the folder (`Directory.CreateDirectory`) before the first write.
+- App DI (Phase 7): `new AuditLog(AppPaths.UserAudit, null, log)`.
+
+**What `CleanupRunner` writes** (step 7 of §15.2), with `ProcessUser = environment.ProcessUserName`, `TargetUser = environment.TargetUserProfile?.AccountName`, `Elevated = environment.IsElevated`:
+- One `Action` record per `ActionResult`: `RuleId`, `ActionType`, `Bytes = BytesFreed`, `Outcome = Outcome.ToString()`, `Reason = Message`.
+- For each item in `DoneItems`: an `Item` record with `Path`, `Bytes`, `Outcome = "Succeeded"`.
+- For each `SkippedSamples` entry of a PerItem action: an `Item` record with `Path`, `Outcome = "Skipped"`, `Reason = Reason.ToString()`.
+- One `SessionSummaryRecord` (`WorkerUsed = false` in Phase 7).
+
+Explore's manual **Move to Recycle Bin** writes one `ManualRecycle` record itself (`Path`, `Bytes`, `Outcome`).
 
 **DO NOT** write file contents, file hashes, or anything read from inside files to logs or audit records.
 
@@ -4919,18 +5037,36 @@ Each phase ends with a working, tested increment. **Do not start phase N+1 until
 **DO NOT:** edit the catalog text or paths, or add any code that deletes, moves or recycles.
 
 ### Phase 7: Safety guard and user-scope cleanup
-**Read:** §14, §15 (except §15.6.3–§15.6.7 and §15.6.9), §18.6 (Confirm, Progress, Results), §20.3.
+**Read:** §12.4 (check 9), §14, §15 (except §15.6.3–§15.6.7 and §15.6.9), §18.3 (`CleanupSessionFactory`), §18.5, §18.6 (Plan `CleanCommand`, Confirm, Progress, Results, the Explore context menu), §20.3, §22.2, §22.5 (`Seed-TestData.ps1` only), the Safety and Cleanup rows of §22.3, and the "Phase 7 scope" table below. The Phase 1–6 types you call already exist; read their source files.
 **Tasks:**
-1. **Write all §14.5 guard tests first**, then implement `DenyList` and `PathSafetyGuard` until they pass. Then add `RuleCatalogValidator` check 9 (§12.4) and `Validator_RejectsDeniedRoot`.
-2. `FileDeleter`, `RecycleBin` (move and empty), `SafeTreeWalker`.
-3. Executors: `DeleteMatchingFiles`, `DeleteItems`, `RecycleItems`, `EmptyRecycleBin`, `OneDriveFreeUpSpace`.
-4. `CleanupPlanBuilder`, `CleanupMutex`, `CleanupRunner` with a temporary `IMachineActionHost` that returns `NotRun` / "Needs administrator" for every machine action.
-5. `AuditLog`.
-6. Confirm dialog, Progress page, Results page (Empty Recycle Bin, IT handoff with copy summary).
-7. Manual **Move to Recycle Bin** in Explore.
+1. **Write all §14.5 guard tests and the Safety-row tests of §22.3 first** (they fail to compile or fail until the code exists; that is expected), then implement `DenyList`, `SafetyVerdict`, `DeleteIntent` and `PathSafetyGuard` until they pass. Then add `RuleCatalogValidator` check 9 (§12.4) and `Validator_RejectsDeniedRoot`. Guard tests that use literal `C:\…` paths use `FakeKnownPaths` (no file is created or deleted; step 13 only reads attributes).
+2. `FileDeleter`, `DeleteOutcome`, `RecycleBin` (`MoveToRecycleBin`, `Empty`, dry run), `SafeTreeWalker`.
+3. `ICleanupExecutor`, `CleanupExecutionContext`, `ExecutorRegistry`, and the executors `DeleteMatchingFiles`, `DeleteItems`, `RecycleItems`, `EmptyRecycleBin`, `OneDriveFreeUpSpace`, with the Phase 7 tests of the Cleanup row: `DeleteMatchingFiles_*` and `DeleteItems_*`.
+4. `CleanupPlanBuilder`, `CleanupMutex`, `PendingMachineActionHost`, `IMachineActionHost`, `CleanupRunner`, with `CleanupRunner_RunsUserBeforeMachine`, `CleanupRunner_RejectsActionTypeMismatch` and `CleanupRunner_SecondSessionGetsNotRun`.
+5. `AuditLog`, `AuditRecord`, `SessionSummaryRecord`, the three Phase 7 lines of `StoragePilotJsonContext` (§12.2), and the tests `AuditLog_WritesOneLinePerRecord` and `AuditLog_ReadSessionsSkipsMalformedLines`.
+6. App: `CleanupSessionFactory`, DI registrations (the five executors as `ICleanupExecutor`, `ExecutorRegistry`, `AuditLog`, `CleanupSessionFactory`), `AppState.PendingPlan` / `CleanupStop` / `LastCleanup`, `ShellService.MainWindowHandle`, `DialogService.ShowConfirmCleanup`, **Clean selected** enabled, `ConfirmDialog` + `ConfirmViewModel`, Progress page, Results page, and `MainViewModel.CanClose()` used by `MainWindow.OnClosing` (§18.6).
+7. Explore context menu: **Move to Recycle Bin…** and **Exclude from cleanup** (§18.6).
+8. `tests/manual/Seed-TestData.ps1` (§22.5). Write it; **never run it** on the development machine (it refuses unless `SP_TEST_VM=1`).
 
-**Acceptance:** all safety and cleanup tests pass; journey J1 on VM 1 with seeded data shows that nothing outside the selected findings was deleted (diff `before.csv` against an after snapshot).
-**DO NOT:** test cleanup on your own development profile. Use the VM.
+**Phase 7 scope.**
+| Item | In Phase 7 | Completed in |
+|---|---|---|
+| Machine actions | Every machine action goes to `PendingMachineActionHost` and ends `NotRun` / "Needs administrator.", even when elevated. No machine executor exists. | Phase 8 |
+| Executors | `DeleteMatchingFiles`, `DeleteItems`, `RecycleItems`, `EmptyRecycleBin`, `OneDriveFreeUpSpace` only. | The rest in Phase 8 |
+| Cleanup-row tests | `DeleteMatchingFiles_*`, `DeleteItems_*`, `CleanupRunner_*`. | `WindowsUpdateCache_*`, `DiskCleanupHandler_*`, `ConfigMgrCache_*`, `RemoveProfiles_*`, `ProfileRemover_*`, `SystemToolRunner_*` in Phase 8 |
+| `AuditLog` | User folder only (`machineAuditFolder: null`). | Machine audit in Phase 8 |
+| Results page | Before/after bars, headline, result rows, **Empty Recycle Bin**, **Scan again**. IT handoff card: visible by the §18.6 rule, showing "Some items need an administrator. Contact {policy.HelpdeskName}." and `OpenHelpdeskCommand` (hidden while `HelpdeskUrl` is null). | **Copy summary** (`TicketSummaryWriter`) and **Export report** in Phase 9 (hidden until then) |
+| History | Navigation item stays disabled. | Phase 9 |
+| `OneDriveFreeUpSpaceExecutor` | Built as §15.6.8. No automated test (it needs a real OneDrive). | Checked on a VM in Phase 10 |
+
+**Test rules for this phase (in addition to §0.3):**
+- Every executor and runner test uses `TestSandbox` + `SandboxKnownPaths`, and asserts with `TestSandbox.AssertInside` that every deleted path was inside the sandbox.
+- **No test constructs `RecycleBin` with `dryRun: false`** (§15.3). Recycle and empty tests use `dryRun: true`.
+- Every `CleanupRunner` test passes its own `mutexName`, for example `@"Local\SP.Test." + Guid.NewGuid().ToString("N")`, so tests running in parallel never share the semaphore. `CleanupRunner_SecondSessionGetsNotRun` holds a `CleanupMutex` with that same name while it runs the session.
+- Use `PreconditionChecker(new FakeSystemProbe())` and an `EnvironmentInfo` whose single profile points into the sandbox.
+
+**Acceptance:** all safety and cleanup tests pass; journey J1 on VM 1 with seeded data shows that nothing outside the selected findings was deleted (diff `before.csv` against an after snapshot). The VM run is a **human** step; an agent finishes when the build and tests are green.
+**DO NOT:** test cleanup on your own development profile. Use the VM. **DO NOT** run `Seed-TestData.ps1` or the app's **Clean selected** on the development machine.
 
 ### Phase 8: Elevation and machine cleanup
 **Read:** §15.6.3–§15.6.7, §15.6.9, §16.
