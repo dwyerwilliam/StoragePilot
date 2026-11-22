@@ -14,7 +14,7 @@ Storage Pilot is a Windows 11-only WPF app (.NET 10) that shows what fills the C
 If this file and the technical spec disagree, **the technical spec wins**. Tell the human about the conflict.
 
 ## Current phase
-**Current phase: 6 (Rules and reclaim plan, read-only)**. See TECHNICAL_SPEC §23.
+**Current phase: 6 (Rules and reclaim plan, read-only): built; waiting for the human check**. See TECHNICAL_SPEC §23. Do not start Phase 7 until Phase 6 is marked done.
 
 | Phase | Name | Status |
 |---|---|---|
@@ -24,7 +24,7 @@ If this file and the technical spec disagree, **the technical spec wins**. Tell 
 | 3 | Environment detection | done |
 | 4 | Treemap core | done (human checked the inspection BMP) |
 | 5 | App shell, Home, Scan, Explore | done (human ran the §23 manual checks) |
-| 6 | Rules and reclaim plan (read-only) | not started |
+| 6 | Rules and reclaim plan (read-only) | built, all tests pass; waiting for the human check of the plan against Explore |
 | 7 | Safety guard and user cleanup | not started |
 | 8 | Elevation and machine cleanup | not started |
 | 9 | Policy, reports, history, CLI | not started |

@@ -5,6 +5,7 @@ using StoragePilot.App.Services;
 using StoragePilot.App.ViewModels;
 using StoragePilot.App.Views;
 using StoragePilot.Core.Platform;
+using StoragePilot.Core.Rules;
 using System.Windows;
 using System.Windows.Threading;
 
@@ -42,6 +43,20 @@ public partial class App : Application
         // §18.2 step 2: load the settings once, then apply the theme.
         UserSettings settings = Container.GetRequiredService<SettingsService>().Load();
         Container.GetRequiredService<ThemeService>().Apply(settings);
+
+        // §18.2 step 3: load and validate the rule catalog. A broken catalog is a release blocker (§12.3).
+        try
+        {
+            _ = Container.GetRequiredService<RuleCatalog>();
+        }
+        catch (RuleCatalogException ex)
+        {
+            Log.Fatal(ex, "The rule catalog is invalid: {Errors}", string.Join("; ", ex.Errors));
+            MessageBox.Show("Storage Pilot's rule catalog is damaged, so the app cannot start. Reinstall Storage Pilot. Details are in the log file.",
+                "Storage Pilot", MessageBoxButton.OK, MessageBoxImage.Error);
+            Shutdown(1);
+            return;
+        }
 
         // §18.2 step 4: the main window with its view model.
         var mainViewModel = Container.GetRequiredService<MainViewModel>();

@@ -5,6 +5,7 @@ using Serilog;
 using StoragePilot.App.Services;
 using StoragePilot.Core.Formatting;
 using StoragePilot.Core.Model;
+using StoragePilot.Core.Platform;
 using StoragePilot.Core.Treemap;
 
 namespace StoragePilot.App.ViewModels;
@@ -17,6 +18,9 @@ public sealed partial class ExploreViewModel : ObservableObject, INavigationAwar
     private readonly AppState _state;
     private readonly SelectionService _selection;
     private readonly ShellService _shell;
+    private readonly NavigationService _navigation;
+    private readonly IKnownPaths _paths;
+    private FindingRootIndex _badges = FindingRootIndex.Empty;
     private readonly DialogService _dialogs;
     private readonly ThemeService _theme;
     private readonly FileTypeDescriptionService _descriptions;
@@ -25,11 +29,14 @@ public sealed partial class ExploreViewModel : ObservableObject, INavigationAwar
     private CancellationTokenSource? _searchCancellation;
 
     public ExploreViewModel(AppState state, SelectionService selection, ShellService shell, DialogService dialogs,
-                            ThemeService theme, FileTypeDescriptionService descriptions, ILogger log)
+                            ThemeService theme, FileTypeDescriptionService descriptions, NavigationService navigation,
+                            IKnownPaths paths, ILogger log)
     {
         _state = state;
         _selection = selection;
         _shell = shell;
+        _navigation = navigation;
+        _paths = paths;
         _dialogs = dialogs;
         _theme = theme;
         _descriptions = descriptions;
@@ -152,6 +159,29 @@ public sealed partial class ExploreViewModel : ObservableObject, INavigationAwar
         return Task.CompletedTask;
     }
 
+    /// <summary>Opens the Plan on the finding that covers the selected item (§18.6).</summary>
+    [RelayCommand]
+    private async Task WhyIsThisHereAsync()
+    {
+        try
+        {
+            FindingRootIndex.FindingRoot? root = _badges.Find(SelectedNode?.GetFullPath());
+            if (root is null)
+            {
+                _dialogs.ShowInfo("No cleanup rule covers this item.");
+                return;
+            }
+
+            _state.FocusRuleId = root.RuleId;
+            await _navigation.NavigateTo<PlanViewModel>();
+        }
+        catch (Exception ex)
+        {
+            _log.Error(ex, "Could not open the Plan for the selected item");
+            _dialogs.ShowError("Storage Pilot hit an unexpected problem. Details are in the log file.");
+        }
+    }
+
     /// <summary>Clicking the selected file type again clears the highlight (§18.6).</summary>
     public void ToggleExtensionHighlight(ExtensionListViewModel.ExtensionRow row)
     {
@@ -224,6 +254,8 @@ public sealed partial class ExploreViewModel : ObservableObject, INavigationAwar
     private void LoadScan(ScanResult scan)
     {
         _scan = scan;
+        _badges = FindingRootIndex.Build(_state.Findings, scan, _state.Environment, _paths, _log);
+        Tree.BadgeLookup = node => _badges.BadgeFor(node.GetFullPath());
         Tree.Load(scan.Root);
         Extensions.Load(scan, _descriptions);
         HighlightExtensionId = -1;

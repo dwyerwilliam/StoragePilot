@@ -5,6 +5,7 @@ using StoragePilot.App.Services;
 using StoragePilot.Core.Formatting;
 using StoragePilot.Core.Model;
 using StoragePilot.Core.Platform;
+using StoragePilot.Core.Rules;
 using StoragePilot.Core.Safety;
 using StoragePilot.Core.Scanning;
 
@@ -18,18 +19,25 @@ public sealed partial class ScanViewModel : ObservableObject, INavigationAware
     private readonly DialogService _dialogs;
     private readonly Scanner _scanner;
     private readonly IKnownPaths _knownPaths;
+    private readonly RuleEvaluator _evaluator;
+    private readonly EnvironmentDetector _detector;
+    private readonly SettingsService _settings;
     private readonly ILogger _log;
     private readonly CancellationTokenSource _cancellation = new();
     private readonly Progress<ScanProgress> _progress;   // created on the UI thread (G-09, G-10)
 
     public ScanViewModel(AppState state, NavigationService navigation, DialogService dialogs,
-                         Scanner scanner, IKnownPaths knownPaths, ILogger log)
+                         Scanner scanner, IKnownPaths knownPaths, RuleEvaluator evaluator,
+                         EnvironmentDetector detector, SettingsService settings, ILogger log)
     {
         _state = state;
         _navigation = navigation;
         _dialogs = dialogs;
         _scanner = scanner;
         _knownPaths = knownPaths;
+        _evaluator = evaluator;
+        _detector = detector;
+        _settings = settings;
         _log = log;
         _progress = new Progress<ScanProgress>(OnProgress);
     }
@@ -60,7 +68,12 @@ public sealed partial class ScanViewModel : ObservableObject, INavigationAware
             _state.Scan = result;
             _state.Volume = result.Volume;
 
-            await _navigation.NavigateTo<ExploreViewModel>();
+            // §18.6: evaluate the rules, then show the Plan.
+            EnvironmentInfo env = _state.Environment
+                ?? await _detector.DetectAsync(_cancellation.Token);
+            _state.Findings = await _evaluator.EvaluateAsync(result, env, BuildEvaluationOptions(), _cancellation.Token);
+
+            await _navigation.NavigateTo<PlanViewModel>();
         }
         catch (OperationCanceledException)
         {
@@ -79,6 +92,18 @@ public sealed partial class ScanViewModel : ObservableObject, INavigationAware
     private void Cancel()
     {
         _cancellation.Cancel();
+    }
+
+    /// <summary>Builds the evaluator inputs from the saved settings (§18.6.1).</summary>
+    private EvaluationOptions BuildEvaluationOptions()
+    {
+        UserSettings settings = _settings.Current;
+        return new EvaluationOptions
+        {
+            UserExclusions = settings.Exclusions.ToList(),
+            MinAgeOverrides = new Dictionary<string, int>(settings.MinAgeOverrides),
+            LargeFileThresholdBytes = settings.LargeFileThresholdBytes,
+        };
     }
 
     private async Task GoHomeAsync()

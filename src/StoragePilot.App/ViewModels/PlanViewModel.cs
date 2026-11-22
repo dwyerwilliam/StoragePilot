@@ -1,0 +1,223 @@
+using System.IO;
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Serilog;
+using StoragePilot.App.Services;
+using StoragePilot.Core.Formatting;
+using StoragePilot.Core.Platform;
+using StoragePilot.Core.Policy;
+using StoragePilot.Core.Rules;
+
+namespace StoragePilot.App.ViewModels;
+
+/// <summary>Plan page (SCR-03). Shows the findings of the last scan. Phase 6 is read-only: "Clean selected" is disabled.</summary>
+public sealed partial class PlanViewModel : ObservableObject, INavigationAware
+{
+    private readonly AppState _state;
+    private readonly NavigationService _navigation;
+    private readonly ShellService _shell;
+    private readonly SelectionService _selection;
+    private readonly PreconditionChecker _preconditions;
+    private readonly PolicySettings _policy;
+    private readonly SettingsService _settings;
+    private readonly ILogger _log;
+
+    public PlanViewModel(AppState state, NavigationService navigation, ShellService shell, SelectionService selection,
+                         PreconditionChecker preconditions, PolicySettings policy, SettingsService settings, ILogger log)
+    {
+        _state = state;
+        _navigation = navigation;
+        _shell = shell;
+        _selection = selection;
+        _preconditions = preconditions;
+        _policy = policy;
+        _settings = settings;
+        _log = log;
+
+        Sections =
+        [
+            new PlanSectionViewModel("Recommended", SafetyLevel.Safe, string.Empty, isExpanded: true),
+            new PlanSectionViewModel("Review", SafetyLevel.Review, "Check these first. Each one is off by default.", isExpanded: true),
+            new PlanSectionViewModel("Advanced", SafetyLevel.Advanced, "These can affect IT tools or troubleshooting. You must confirm each one.", isExpanded: true),
+            new PlanSectionViewModel("Explains your space", SafetyLevel.InfoOnly, "For information only. Nothing here is removed.", isExpanded: false),
+        ];
+    }
+
+    public ObservableCollection<PlanSectionViewModel> Sections { get; }
+
+    [ObservableProperty] private bool _hasFindings;
+
+    [ObservableProperty] private string _emptyText = string.Empty;
+
+    [ObservableProperty] private string _totalSelectedText = "0 bytes";
+
+    [ObservableProperty] private string _projectedFreeText = string.Empty;
+
+    [ObservableProperty] private bool _hasUnknownSelected;
+
+    [ObservableProperty] private string _recycleBinFootnote = string.Empty;
+
+    [ObservableProperty] private string _policyFooterText = string.Empty;
+
+    [ObservableProperty] private FindingViewModel? _selectedFinding;
+
+    public Task OnNavigatedToAsync()
+    {
+        if (_state.Findings is null)
+        {
+            EmptyText = "Scan your PC to see what can be cleaned.";
+            foreach (PlanSectionViewModel section in Sections)
+            {
+                section.Findings.Clear();
+            }
+
+            HasFindings = false;
+            RecalculateHeader();
+            return Task.CompletedTask;
+        }
+
+        Load(_state.Findings);
+
+        // "Why is this here?" in Explore asks for one finding's details (§18.6).
+        if (_state.FocusRuleId is { } ruleId)
+        {
+            _state.FocusRuleId = null;
+            FindingViewModel? row = Sections.SelectMany(section => section.Findings)
+                .FirstOrDefault(finding => finding.Finding.Rule.Id == ruleId);
+            if (row is not null)
+            {
+                ShowDetails(row);
+            }
+        }
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Rebuilds the sections. Policy-disabled and not-applicable findings are never shown (§18.6).</summary>
+    private void Load(IReadOnlyList<Finding> findings)
+    {
+        foreach (PlanSectionViewModel section in Sections)
+        {
+            section.Findings.Clear();
+        }
+
+        bool showNothingFound = _settings.Current.ShowNothingFound;
+        int turnedOff = 0;
+        foreach (Finding finding in findings)
+        {
+            if (finding.Status == FindingStatus.DisabledByPolicy)
+            {
+                turnedOff++;
+                continue;
+            }
+
+            if (finding.Status == FindingStatus.NotApplicable
+                || (finding.Status == FindingStatus.NothingFound && !showNothingFound))
+            {
+                continue;
+            }
+
+            PlanSectionViewModel section = Sections.First(s => s.Level == finding.Rule.Safety);
+            section.Findings.Add(new FindingViewModel(finding, _policy, Retry, ShowDetails, RecalculateHeader));
+        }
+
+        foreach (PlanSectionViewModel section in Sections)
+        {
+            section.RefreshTotal();
+        }
+
+        PolicyFooterText = turnedOff == 0 ? string.Empty : $"{turnedOff} items are turned off by your organization";
+        HasFindings = Sections.Any(section => section.Findings.Count > 0);
+        EmptyText = HasFindings ? string.Empty : "No cleanup items were found on this PC.";
+        RecalculateHeader();
+    }
+
+    /// <summary>Header totals: selected bytes, unknown sizes, projected free space and the Recycle Bin footnote.</summary>
+    private void RecalculateHeader()
+    {
+        long selected = 0;
+        long recycleBin = 0;
+        bool unknown = false;
+        foreach (PlanSectionViewModel section in Sections)
+        {
+            foreach (FindingViewModel finding in section.Findings)
+            {
+                long bytes = finding.SelectedBytes;
+                selected += bytes;
+                unknown |= finding.HasUnknownSelected;
+                if (bytes > 0 && finding.MovesToRecycleBin)
+                {
+                    recycleBin += bytes;
+                }
+            }
+        }
+
+        TotalSelectedText = SizeFormatter.Format(selected);
+        ProjectedFreeText = SizeFormatter.Format((_state.Volume?.FreeBytes ?? 0) + selected);
+        HasUnknownSelected = unknown;
+        RecycleBinFootnote = recycleBin > 0
+            ? $"Includes {SizeFormatter.Format(recycleBin)} moved to the Recycle Bin. Empty it to free that space."
+            : string.Empty;
+    }
+
+    /// <summary>Re-checks the preconditions of one finding and updates its status in place.</summary>
+    private void Retry(FindingViewModel row)
+    {
+        EnvironmentInfo? env = _state.Environment;
+        if (env is null)
+        {
+            return;
+        }
+
+        Finding current = row.Finding;
+        PreconditionResult check = _preconditions.Check(current.Rule, env);
+        FindingStatus status = !check.Satisfied
+            ? FindingStatus.Blocked
+            : current.Rule.Scope == RuleScope.Machine && !env.IsElevated && current.Rule.Safety != SafetyLevel.InfoOnly
+                ? FindingStatus.NeedsAdmin
+                : FindingStatus.Available;
+
+        row.UpdateFinding(current with
+        {
+            Status = status,
+            BlockReason = check.Satisfied ? null : check.BlockReason,
+        });
+    }
+
+    private void ShowDetails(FindingViewModel row)
+    {
+        SelectedFinding = row;
+    }
+
+    [RelayCommand]
+    private void CloseDetails()
+    {
+        SelectedFinding = null;
+    }
+
+    [RelayCommand]
+    private void OpenItemFolder(FindingItemViewModel item)
+    {
+        try
+        {
+            _shell.OpenFolderAndSelect(item.Item.Path);
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException)
+        {
+            _log.Warning(ex, "Could not open the folder of {Path}", item.Item.Path);
+        }
+    }
+
+    [RelayCommand]
+    private async Task ShowInExploreAsync()
+    {
+        FindingViewModel? row = SelectedFinding;
+        string? path = row?.Finding.Items.FirstOrDefault()?.Path;
+        if (_state.Scan is not null && path is not null)
+        {
+            _selection.Selected = _state.Scan.FindNode(path);
+        }
+
+        await _navigation.NavigateTo<ExploreViewModel>();
+    }
+}

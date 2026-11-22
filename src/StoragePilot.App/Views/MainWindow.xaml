@@ -18,6 +18,9 @@
         <DataTemplate DataType="{x:Type vm:ExploreViewModel}">
             <views:ExploreView/>
         </DataTemplate>
+        <DataTemplate DataType="{x:Type vm:PlanViewModel}">
+            <views:PlanView/>
+        </DataTemplate>
         <DataTemplate DataType="{x:Type vm:SettingsViewModel}">
             <views:SettingsView/>
         </DataTemplate>
@@ -66,8 +69,8 @@
                             <TextBlock Text="Explore" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
-                    <Button Style="{StaticResource NavButton}" IsEnabled="False"
-                            ToolTip="Available in a later build">
+                    <Button Style="{StaticResource NavButton}" Command="{Binding NavigateCleanupCommand}"
+                            ToolTip="Review what can be cleaned">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Style="{StaticResource IconText}" Text="{StaticResource Glyph.Delete}"/>
                             <TextBlock Text="Clean up" VerticalAlignment="Center"/>

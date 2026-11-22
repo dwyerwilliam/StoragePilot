@@ -11,11 +11,16 @@ public partial class MainWindow : Window
         InitializeComponent();
     }
 
-    protected override void OnClosed(EventArgs e)
+    protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
     {
-        base.OnClosed(e);
+        base.OnClosing(e);
+        if (e.Cancel)
+        {
+            return;
+        }
 
-        // RestoreBounds is the normal (not maximized) position and size. It can be Rect.Empty, so the view model validates it.
+        // Read RestoreBounds here, while the window still exists. After Closed it is always Rect.Empty.
+        // It is the normal (not maximized) position and size; the view model still validates it.
         if (DataContext is MainViewModel viewModel)
         {
             Rect bounds = RestoreBounds;

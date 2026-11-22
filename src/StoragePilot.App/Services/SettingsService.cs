@@ -1,7 +1,9 @@
 ﻿using System.IO;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Serilog;
 using StoragePilot.Core.Logging;
+using StoragePilot.Core.Rules;
 using StoragePilot.Core.Safety;
 
 namespace StoragePilot.App.Services;
@@ -34,7 +36,7 @@ public sealed class SettingsService
                 return Current;
             }
 
-            UserSettings? loaded = JsonSerializer.Deserialize(File.ReadAllText(path), AppJsonContext.Default.UserSettings);
+            UserSettings? loaded = JsonSerializer.Deserialize(ApplyJsonDefaults(File.ReadAllText(path)), AppJsonContext.Default.UserSettings);
             Current = Normalize(loaded ?? new UserSettings());
         }
         catch (JsonException ex)
@@ -63,6 +65,46 @@ public sealed class SettingsService
         File.Move(temporary, AppPaths.SettingsFile, overwrite: true);
 
         Current = normalized;
+    }
+
+    /// <summary>
+    /// Source-generated deserialization sets an omitted member to its CLR default, not to the record initializer
+    /// (§12.3). That would make PersonalFilesMode Permanent for a settings file written before Phase 6, and leave
+    /// lists null. Missing members are therefore filled with the §18.6 defaults in the JSON tree first.
+    /// </summary>
+    private static string ApplyJsonDefaults(string json)
+    {
+        JsonNode? root = JsonNode.Parse(json, null, new JsonDocumentOptions
+        {
+            CommentHandling = JsonCommentHandling.Skip,
+            AllowTrailingCommas = true,
+        });
+        if (root is not JsonObject obj)
+        {
+            return json;
+        }
+
+        if (!obj.ContainsKey("personalFilesMode"))
+        {
+            obj["personalFilesMode"] = JsonValue.Create((int)DeleteMode.RecycleBin);
+        }
+
+        if (!obj.ContainsKey("minAgeOverrides"))
+        {
+            obj["minAgeOverrides"] = new JsonObject();
+        }
+
+        if (!obj.ContainsKey("exclusions"))
+        {
+            obj["exclusions"] = new JsonArray();
+        }
+
+        if (!obj.ContainsKey("largeFileThresholdBytes"))
+        {
+            obj["largeFileThresholdBytes"] = JsonValue.Create(1L << 30);
+        }
+
+        return obj.ToJsonString();
     }
 
     private static UserSettings Normalize(UserSettings settings)

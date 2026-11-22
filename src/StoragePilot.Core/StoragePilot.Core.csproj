@@ -13,4 +13,7 @@
     <InternalsVisibleTo Include="StoragePilot.Core.Tests" />
     <InternalsVisibleTo Include="StoragePilot" />   <!-- the App assembly: ShellService and FileTypeDescriptionService call NativeMethods. Phase 5 adds this line. -->
   </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Rules\rules.json" LogicalName="StoragePilot.Core.Rules.rules.json" />
+  </ItemGroup>
 </Project>

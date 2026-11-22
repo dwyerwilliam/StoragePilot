@@ -201,6 +201,7 @@
                         <MenuItem Header="Open in File Explorer" Command="{Binding OpenInFileExplorerCommand}"/>
                         <MenuItem Header="Copy path" Command="{Binding CopyPathCommand}"/>
                         <MenuItem Header="Properties" Command="{Binding ShowPropertiesCommand}"/>
+                        <MenuItem Header="Why is this here?" Command="{Binding WhyIsThisHereCommand}"/>
                     </ContextMenu>
                 </ListView.ContextMenu>
             </ListView>
@@ -276,6 +277,7 @@
                     <MenuItem Header="Open in File Explorer" Command="{Binding OpenInFileExplorerCommand}"/>
                     <MenuItem Header="Copy path" Command="{Binding CopyPathCommand}"/>
                     <MenuItem Header="Properties" Command="{Binding ShowPropertiesCommand}"/>
+                    <MenuItem Header="Why is this here?" Command="{Binding WhyIsThisHereCommand}"/>
                 </ContextMenu>
             </ctl:TreemapView.ContextMenu>
         </ctl:TreemapView>

@@ -18,6 +18,41 @@
 
             <Border Style="{StaticResource Card}">
                 <StackPanel>
+                    <TextBlock Text="Your files" Style="{StaticResource SectionTitle}"/>
+                    <TextBlock Text="Personal files" Style="{StaticResource Body}"/>
+                    <ComboBox Width="360" HorizontalAlignment="Left" Margin="0,4,0,12"
+                              ItemsSource="{Binding PersonalFilesOptions}" DisplayMemberPath="Text"
+                              SelectedItem="{Binding SelectedPersonalFiles}"
+                              AutomationProperties.Name="Personal files mode"/>
+                    <TextBlock Text="Large files threshold" Style="{StaticResource Body}"/>
+                    <ComboBox Width="240" HorizontalAlignment="Left" Margin="0,4,0,12"
+                              ItemsSource="{Binding LargeFileOptions}" DisplayMemberPath="Text"
+                              SelectedItem="{Binding SelectedLargeFile}"
+                              AutomationProperties.Name="Large files threshold"/>
+                    <TextBlock Text="Minimum age" Style="{StaticResource Body}"/>
+                    <TextBlock Style="{StaticResource Caption}"
+                               Text="You can keep files longer than the default, never shorter."/>
+                    <ItemsControl ItemsSource="{Binding AgeRows}" Margin="0,8,0,8">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel Orientation="Horizontal" Margin="0,2,0,2">
+                                    <TextBlock Text="{Binding Label}" Width="340" VerticalAlignment="Center"/>
+                                    <TextBox Width="80" Padding="4,3"
+                                             Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}"
+                                             AutomationProperties.Name="{Binding Label}"/>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <Button Content="Save age limits" Padding="12,4" HorizontalAlignment="Left"
+                            Command="{Binding SaveAgeLimitsCommand}"/>
+                    <TextBlock Text="{Binding Message}" Style="{StaticResource Caption}" Margin="0,8,0,0"
+                               AutomationProperties.LiveSetting="Polite"/>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
                     <TextBlock Text="Excluded folders" Style="{StaticResource SectionTitle}"/>
                     <TextBlock Style="{StaticResource Caption}"
                                Text="Excluded folders are skipped by cleanup suggestions once cleanup is available."/>

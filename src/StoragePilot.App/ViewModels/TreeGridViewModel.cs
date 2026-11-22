@@ -28,6 +28,9 @@ public sealed partial class TreeGridViewModel : ObservableObject
 
     [ObservableProperty] private bool _searchCapped;
 
+    /// <summary>Gives each row its rule badge (set by ExploreViewModel before Load).</summary>
+    public Func<NodeRef, string?>? BadgeLookup { get; set; }
+
     public ObservableCollection<TreeRowViewModel> Rows { get; } = new();
 
     /// <summary>Raised after RevealNode made a row visible. The view scrolls it into view.</summary>
@@ -459,6 +462,7 @@ public sealed partial class TreeGridViewModel : ObservableObject
             return new TreeRowViewModel
             {
                 Node = node,
+                RuleBadge = BadgeLookup?.Invoke(node),
                 Depth = depth,
                 Name = dir.Name,
                 IsExpanded = IsShownExpanded(dir),
@@ -480,6 +484,7 @@ public sealed partial class TreeGridViewModel : ObservableObject
         return new TreeRowViewModel
         {
             Node = node,
+            RuleBadge = BadgeLookup?.Invoke(node),
             Depth = depth,
             Name = file.Name,
             SizeOnDisk = file.AttributedAllocated,

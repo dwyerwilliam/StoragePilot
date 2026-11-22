@@ -68,6 +68,28 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
+    /// <summary>Clean up shows the Plan. With no scan yet it starts one (§18.4).</summary>
+    [RelayCommand]
+    private async Task NavigateCleanupAsync()
+    {
+        try
+        {
+            if (_state.Scan is null)
+            {
+                await Navigation.NavigateTo<ScanViewModel>();
+            }
+            else
+            {
+                await Navigation.NavigateTo<PlanViewModel>();
+            }
+        }
+        catch (Exception ex)
+        {
+            _log.Error(ex, "Navigation to Clean up failed");
+            _dialogs.ShowError("Storage Pilot hit an unexpected problem. Details are in the log file.");
+        }
+    }
+
     [RelayCommand]
     private async Task NavigateSettingsAsync()
     {

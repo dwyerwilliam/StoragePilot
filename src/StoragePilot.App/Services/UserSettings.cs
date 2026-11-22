@@ -1,4 +1,6 @@
-﻿namespace StoragePilot.App.Services;
+using StoragePilot.Core.Rules;
+
+namespace StoragePilot.App.Services;
 
 /// <summary>Theme choice in Settings. Stored in settings.json (§18.6).</summary>
 public enum ThemeChoice { System, Light, Dark }
@@ -14,10 +16,11 @@ public sealed record WindowPlacementSettings(double Left, double Top, double Wid
     }
 }
 
-/// <summary>User preferences. PersonalFilesMode arrives in Phase 6 (§18.6).</summary>
+/// <summary>User preferences (§18.6).</summary>
 public sealed record UserSettings
 {
     public ThemeChoice Theme { get; init; } = ThemeChoice.System;
+    public DeleteMode PersonalFilesMode { get; init; } = DeleteMode.RecycleBin;   // Permanent only when the user chooses it
     public Dictionary<string, int> MinAgeOverrides { get; init; } = new(); // ruleId → days (raise-only, §18.6.1)
     public long LargeFileThresholdBytes { get; init; } = 1L << 30;         // 100 MB .. 10 GB
     public List<string> Exclusions { get; init; } = new();
