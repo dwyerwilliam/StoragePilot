@@ -3980,7 +3980,7 @@ Dependency properties: `Root` (`DirectoryNode?`), `Scan` (`ScanResult?`), `Selec
 Render pipeline:
 1. Any render-affecting property change, or `SizeChanged`, calls `RequestRender()`. This restarts a 150 ms `DispatcherTimer` (debounce).
 2. On tick: cancel the previous render's `CancellationTokenSource`. `var dpi = VisualTreeHelper.GetDpi(this)`; `w = (int)Math.Round(ActualWidth * dpi.DpiScaleX)`, `h` likewise. If `w < 4 || h < 4`, return.
-3. Capture all inputs into locals (never read DPs from the background thread), then `var result = await Task.Run(() => engine.Render(...), token);`. Catch `OperationCanceledException` and return.
+3. Capture all inputs into locals (never read DPs from the background thread). Build the color provider: `CategoryColorProvider` or `ExtensionColorProvider(scan.ExtensionStats)` by `ColorMode`; wrap it in `HighlightColorProvider(inner, (ushort)HighlightExtensionId)` **only** when `HighlightExtensionId >= 0`. Set `TreemapOptions.FreeSpaceRgb` to `ColorPalette.FreeSpaceDark` in dark mode, otherwise `FreeSpaceLight`. Then `var result = await Task.Run(() => engine.Render(...), token);`. Catch `OperationCanceledException` and return.
 4. Back on the UI thread: if the bitmap is null or its pixel size changed, create `new WriteableBitmap(w, h, 96 * dpi.DpiScaleX, 96 * dpi.DpiScaleY, PixelFormats.Bgr32, null)`. Then `bitmap.WritePixels(new Int32Rect(0, 0, w, h), result.Pixels, w * 4, 0)`, set `TreemapImage.Source = bitmap`, store `result`, and call `UpdateSelectionOverlay()`.
 
 Interaction:
