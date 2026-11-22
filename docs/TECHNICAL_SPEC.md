@@ -2266,12 +2266,12 @@ namespace StoragePilot.Core.Json;
     AllowTrailingCommas = true,
     WriteIndented = true,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
-[JsonSerializable(typeof(Rules.RuleCatalogDocument))]
-[JsonSerializable(typeof(Cleanup.CleanupPlan))]
-[JsonSerializable(typeof(Worker.WorkerMessage))]
-[JsonSerializable(typeof(Reporting.ReportModel))]
-[JsonSerializable(typeof(Logging.AuditRecord))]
-[JsonSerializable(typeof(Logging.SessionSummaryRecord))]
+[JsonSerializable(typeof(Rules.RuleCatalogDocument))]          // Phase 6
+[JsonSerializable(typeof(Cleanup.CleanupPlan))]                 // added in Phase 7
+[JsonSerializable(typeof(Logging.AuditRecord))]                 // added in Phase 7
+[JsonSerializable(typeof(Logging.SessionSummaryRecord))]        // added in Phase 7
+[JsonSerializable(typeof(Worker.WorkerMessage))]                // added in Phase 8
+[JsonSerializable(typeof(Reporting.ReportModel))]               // added in Phase 9
 internal sealed partial class StoragePilotJsonContext : JsonSerializerContext
 {
 }
@@ -2284,10 +2284,31 @@ Always deserialize with `JsonSerializer.Deserialize(json, StoragePilotJsonContex
 3. Validate with `RuleCatalogValidator` (§12.4). Any error throws `RuleCatalogException` listing *all* errors. The app shows a fatal error dialog and logs it: a broken catalog is a release blocker, never a runtime condition to work around.
 4. Return `RuleCatalog` (an immutable list plus a `Dictionary<string, RuleDefinition>` by id, `OrdinalIgnoreCase`).
 
+```csharp
+public static class RuleCatalogLoader
+{
+    public static RuleCatalog Load();                                   // embedded resource; validates with SystemKnownPaths(Logger.None)
+    internal static RuleCatalog LoadFromJson(string json, IKnownPaths paths);   // the testable core of Load
+}
+
+public sealed class RuleCatalog
+{
+    public RuleCatalog(IReadOnlyList<RuleDefinition> rules);
+    public IReadOnlyList<RuleDefinition> Rules { get; }                 // catalog order
+    public RuleDefinition? Find(string id);                             // OrdinalIgnoreCase
+}
+
+public sealed class RuleCatalogException : Exception
+{
+    public RuleCatalogException(IReadOnlyList<string> errors);          // Message = all errors joined with newlines
+    public IReadOnlyList<string> Errors { get; }
+}
+```
+
 Custom rules from policy (`CustomRulesFile`) are **v1.1**. Do not implement them in v1.
 
 ### 12.4 `RuleCatalogValidator`
-It returns a list of error strings and checks:
+`public static class RuleCatalogValidator` with `public static IReadOnlyList<string> Validate(RuleCatalogDocument document, IKnownPaths paths)`. Phase 6 implements checks 1–8 (`paths` is unused until then). **Phase 7** adds check 9, because it needs `DenyList`. It returns a list of error strings and checks:
 1. Ids are unique and match `^(user|machine|info)\.[a-z0-9-]+$`. Check this with a simple character loop, not `Regex`, to keep it obvious.
 2. `Safety == InfoOnly` if and only if `Action.Type == InfoOnly`.
 3. `Safety` is `Review` or `Advanced` ⇒ `DefaultSelected == false`.
@@ -2333,7 +2354,14 @@ public interface ISystemProbe
 }
 
 public sealed record PreconditionResult(bool Satisfied, string? BlockReason);
+
+public sealed class PreconditionChecker
+{
+    public PreconditionChecker(ISystemProbe probe);
+    public PreconditionResult Check(RuleDefinition rule, EnvironmentInfo env);   // the checks below, first failure wins
+}
 ```
+(`PreconditionResult` lives in `PreconditionChecker.cs`; `ISystemProbe` in `ISystemProbe.cs`.)
 `SystemProbe.IsProcessRunning` uses `Process.GetProcessesByName(name)`, checks `Length > 0`, and **disposes every returned `Process`**.
 
 Checks, in order:
@@ -2384,9 +2412,18 @@ public sealed class RuleEvaluator
                          RecycleBin recycleBin, Serilog.ILogger log) { … }
 
     public Task<IReadOnlyList<Finding>> EvaluateAsync(ScanResult scan, EnvironmentInfo env,
-        IReadOnlyList<string> userExclusions, CancellationToken cancellationToken) { … }
+        EvaluationOptions options, CancellationToken cancellationToken) { … }
+}
+
+/// <summary>User choices that affect evaluation. Lives in RuleEvaluator.cs (G-21).</summary>
+public sealed record EvaluationOptions
+{
+    public IReadOnlyList<string> UserExclusions { get; init; } = [];                                   // normalized full paths
+    public IReadOnlyDictionary<string, int> MinAgeOverrides { get; init; } = new Dictionary<string, int>();
+    public long LargeFileThresholdBytes { get; init; } = 1L << 30;
 }
 ```
+Before step 4, every rule goes through `RuleOverrides.Apply(rule, options.MinAgeOverrides, options.LargeFileThresholdBytes)` (§18.6.1). The App builds `EvaluationOptions` from `UserSettings`.
 Evaluation steps for each rule, in order:
 1. **Policy:** `policy.DisabledRules` contains the id ⇒ `DisabledByPolicy` (no further work).
 2. **Signals:** any name in `RequiresSignals` is false in `env.Management` ⇒ `NotApplicable`. Names map to `ManagementSignals` properties by exact name (`ConfigMgrClient`, `IntuneManagementExtension`, `PatchMyPc`, `FsLogixProfiles`, …). Use a `switch` expression, not reflection.
@@ -4196,7 +4233,7 @@ public sealed partial class AppState : ObservableObject
 **PlanView / PlanViewModel (SCR-03)**
 - `Sections`: four `PlanSectionViewModel` instances (Recommended = Safe, Review, Advanced, Explains your space = InfoOnly), each with `Title`, `TotalText`, `Findings`, `IsExpanded` (the first three expanded by default) and `NoteText`.
 - Hidden findings: `DisabledByPolicy` and `NotApplicable` are never shown. If any are `DisabledByPolicy`, show the footer text "N items are turned off by your organization". `NothingFound` is hidden unless `ShowNothingFound` is on.
-- `FindingViewModel`: `Finding`, `IsSelected`, `IsSelectable`, `Title`, `Summary`, `SizeText` ("Size unknown" when `Confidence == Unknown`, prefix "about " when `Approximate`), `ItemCountText`, `SafetyText`, `Chips`, `BlockReason`, `Items` (created lazily when details open), `SelectedBytes`, `RetryCommand`, `DetailsCommand`.
+- `FindingViewModel`: `Finding`, `IsSelected`, `IsSelectable`, `Title`, `Summary`, `SizeText` ("Size unknown" when `Confidence == Unknown`, prefix "about " when `Approximate`), `ItemCountText`, `SafetyText`, `Chips` (`IReadOnlyList<string>`, in this order, each only when it applies: "Needs administrator" when `Status == NeedsAdmin`; "IT-managed: {rule.OwnedBy}" when `OwnedBy` is set; "Blocked" when `Status == Blocked`; "Moves to Recycle Bin" when the action's `DeleteMode` is `RecycleBin`), `BlockReason`, `Items` (created lazily when details open), `SelectedBytes`, `RetryCommand`, `DetailsCommand`.
 - `IsSelectable` = status `Available` or `NeedsAdmin` (with elevation allowed), and not `InfoOnly`, and not report-only.
 - **PerItem findings:** the row checkbox is read-only and shows checked when at least one item is selected. Items are selected in the details panel (none preselected). Unchecking the row clears all items.
 - Header: `TotalSelectedBytes`, `HasUnknownSelected` ("+ more"), `ProjectedFreeBytes`, and a footnote when Recycle Bin items are included: "Includes {X} moved to the Recycle Bin. Empty it to free that space."
@@ -4292,7 +4329,7 @@ public sealed record UserSettings
 `ThemeChoice` and `WindowPlacementSettings` live in `UserSettings.cs` (small types used only with it, G-21). Stored as `%LOCALAPPDATA%\StoragePilot\settings.json` (`AppPaths.SettingsFile`) via an App-level `AppJsonContext` (source-generated, in `Services/AppJsonContext.cs`). A corrupt file is logged, renamed to `settings.bad.json`, and defaults are used.
 
 #### 18.6.1 How settings affect rules
-- `MinAgeOverrides` can only **raise** a target's `MinAgeDays` (`effective = Math.Max(catalog, override)`). Allowed for `user.temp`, `user.downloads-installers`, `user.old-outlook-ost` and `user.onedrive-free-up-space` (the last applies to `minDaysSinceWrite`). Use `RuleOverrides.Apply(rule, settings)` in `Rules/RuleOverrides.cs`, which returns a new `RuleDefinition` using `with` expressions. The evaluator and executors both use it.
+- `MinAgeOverrides` can only **raise** a target's `MinAgeDays` (`effective = Math.Max(catalog, override)`). Allowed for `user.temp`, `user.downloads-installers`, `user.old-outlook-ost` and `user.onedrive-free-up-space` (the last applies to `minDaysSinceWrite`). Use `RuleOverrides.Apply(rule, minAgeOverrides, largeFileThresholdBytes)` in `Rules/RuleOverrides.cs` (`public static RuleDefinition Apply(RuleDefinition rule, IReadOnlyDictionary<string, int> minAgeOverrides, long largeFileThresholdBytes)`), which returns a new `RuleDefinition` using `with` expressions. It takes plain values, not `UserSettings`, because Core cannot reference the App. The evaluator and executors both use it.
 - `LargeFileThresholdBytes` replaces `MinFileBytes` for `user.large-files` (clamped 100 MB to 10 GB).
 - `PersonalFilesMode = Permanent` sets `CleanupAction.DeleteMode = Permanent` for `RecycleItems` rules. `RecycleItemsExecutor` then uses `FileDeleter` instead of the Recycle Bin. This is the **only** allowed difference between a plan's `DeleteMode` and the catalog's (the runner checks this).
 - Exclusions are normalized on save and passed to the evaluator, guard and plan.
@@ -4682,7 +4719,7 @@ public sealed class TestSandbox : IDisposable
 | Native | `DirectoryEnumerator_ListsFilesWithSizes`, `_AllocatedAtLeastLogicalForLargeFiles`, `_HandlesUnicodeNames`, `_HandlesPathsLongerThan260`, `_SpansMultipleBuffers` (3,000 files), `_ReturnsNotFoundForMissingDirectory`, `_ReportsJunctionAsReparsePointWithMountPointTag` |
 | Scanning | `TraversalPolicy_Decides` (all §8.4 cases), `Scanner_DoesNotFollowJunctionLoop`, `Scanner_CountsHardLinksOnce`, `Scanner_TotalsEqualSumOfFiles`, `Scanner_CancelsWithinTwoSeconds`, `HardLinkResolver_FirstInNameOrderWins`, `Aggregator_ComputesTotalsAndCounts`, `Classifier_AssignsCategories` (pagefile, `.ost`, OneDrive child, `node_modules`, `{WinDir}\ccmcache`), `ExtensionTable_Keys` (".DLL"→".dll", "file."→"", ".gitignore"→"", 17-char extension→"") |
 | Treemap | all §17.8 tests |
-| Rules | `RuleCatalog_EmbeddedCatalogIsValid`, `Validator_RejectsReviewDefaultSelected`, `Validator_RejectsUnknownToken`, `Validator_RejectsEarlyWildcard`, `Validator_RejectsDeniedRoot`, `PathTokenResolver_Resolves*`, `FileFilter_AgeUsesNewerTimestamp`, `FileFilter_SkipsReparseAndOnlineOnly`, `FileFilter_HonorsExcludeFolders`, `RuleEvaluator_EstimatesFromScan`, `RuleEvaluator_NeedsAdminWhenNotElevated`, `RuleEvaluator_BlockedWhenProcessRunning`, `RuleEvaluator_DisabledByPolicy`, `RuleEvaluator_OneRuleThrowingDoesNotBreakOthers`, `RuleOverrides_CanOnlyRaiseAges` |
+| Rules | `RuleCatalog_EmbeddedCatalogIsValid`, `Validator_RejectsReviewDefaultSelected`, `Validator_RejectsUnknownToken`, `Validator_RejectsEarlyWildcard`, `Validator_RejectsDeniedRoot` (Phase 7, with check 9), `PathTokenResolver_Resolves*`, `FileFilter_AgeUsesNewerTimestamp`, `FileFilter_SkipsReparseAndOnlineOnly`, `FileFilter_HonorsExcludeFolders`, `RuleEvaluator_EstimatesFromScan`, `RuleEvaluator_NeedsAdminWhenNotElevated`, `RuleEvaluator_BlockedWhenProcessRunning`, `RuleEvaluator_DisabledByPolicy`, `RuleEvaluator_OneRuleThrowingDoesNotBreakOthers`, `RuleOverrides_CanOnlyRaiseAges` |
 | Safety | every case in §14.5, `DenyList_NoExceptionInsideAbsoluteDeny`, `ManualRecycle_AppDataDenied`, `ManualRecycle_ProfileFileAllowed`, `ManualRecycle_OneDriveAllowedWithWarning`, `ManualRecycle_ProgramFilesDenied`, `ManualRecycle_RootCustomFolderAllowed` |
 | Cleanup | `DeleteMatchingFiles_DeletesOnlyMatchingOldFiles`, `_KeepsTargetRoot`, `_RemovesEmptySubfolders`, `_SkipsLockedFileAsInUse`, `_NeverDeletesThroughJunction` (a junction inside the root points to a sandbox "precious" folder; precious files must survive), `_DryRunDeletesNothing`, `DeleteItems_SkipsChangedSinceScan`, `DeleteItems_WholeFolderRemovesFolder`, `WindowsUpdateCache_RestartsServicesWhenDeletionThrows`, `DiskCleanupHandler_ClearsFlagsWhenToolThrows`, `ConfigMgrCache_DeletesOnlyUnreferencedOldElements`, `RemoveProfiles_SkipsNoLongerEligible`, `ProfileRemover_RejectsMalformedSid`, `CleanupRunner_RunsUserBeforeMachine`, `CleanupRunner_RejectsActionTypeMismatch`, `CleanupRunner_SecondSessionGetsNotRun` (mutex), `SystemToolRunner_RejectsNonSystemExecutable` |
 | Worker | `WorkerProtocol_RoundTrips`, `WorkerHost_RejectsPlanOutsideWorkFolder`, `WorkerHost_RejectsStalePlan`, `WorkerHost_IgnoresUserScopeActions`, `WorkerClient_ReadsOnlyCompleteLines` |
@@ -4839,15 +4876,39 @@ Each phase ends with a working, tested increment. **Do not start phase N+1 until
 **DO NOT:** use `TreeView`, or touch `WriteableBitmap` off the UI thread.
 
 ### Phase 6: Rules and the reclaim plan (read-only)
-**Read:** §11, §12, §13, §18.6 (Plan and FindingDetailsPanel), §18.6.1.
-**Tasks:** `PathTokenResolver`, `TargetExpander`, enums and definitions, `rules.json` (copied exactly from §13.2) together with its `EmbeddedResource` item in the Core `.csproj` (§3.3), `RuleCatalogLoader`, loading the catalog in `App.OnStartup` step 3 (§18.2), `RuleCatalogValidator`, `FileFilter`, `ISystemProbe` / `SystemProbe`, `PreconditionChecker`, `IConfigMgrCacheClient` and its real implementation (read-only use: `GetElements`), `RecycleBin.Query`, `RuleEvaluator` with the special estimators, `RuleOverrides`, the Plan page and details panel (**Clean selected** visible but disabled with the tooltip "Available in the next build"), Explore badges, and "Why is this here?".
-**Acceptance:** catalog tests pass; on a dev machine the plan lists sensible findings whose sizes match Explore for the same folders.
-**DO NOT:** edit the catalog text or paths.
+**Read:** §11, §12, §13, §15.3 (`RecycleBin` constructor and `Query` only), §15.6.3 (the `IConfigMgrCacheClient` interface, `ConfigMgrCacheElement` and the `GetElements` code only), §15.6.9 (`IProfileRemover`, `RemovableProfile` and `GetCandidates` only), §18.4–§18.6 (Plan, FindingDetailsPanel, Explore badges), §18.6.1, §19.2 (the `PolicySettings` record only), the Rules row of §22.3, and the "Phase 6 scope" table below.
+**Tasks:**
+1. `RuleEnums.cs`, `RuleDefinition.cs` (§12.2), `StoragePilotJsonContext` with only the Phase 6 line (§12.2), `RuleCatalog`, `RuleCatalogException` (§12.3), and `Policy/PolicySettings.cs` (the record from §19.2 only).
+2. `PathTokenResolver` and `TargetExpander` (§11) with `PathTokenResolver_Resolves*` tests.
+3. `Rules/rules.json` copied **exactly** from §13.2 (the orchestrator may extract it with a script beforehand; then **do not edit it**, only verify it), its `EmbeddedResource` item in the Core `.csproj` (§3.3), `RuleCatalogValidator` (checks 1–8), `RuleCatalogLoader`, and the tests `RuleCatalog_EmbeddedCatalogIsValid`, `Validator_RejectsReviewDefaultSelected`, `Validator_RejectsUnknownToken`, `Validator_RejectsEarlyWildcard`.
+4. `FileFilter` (§12.5) and `RuleOverrides` (§18.6.1) with their §22.3 tests.
+5. `ISystemProbe`, `SystemProbe`, `PreconditionChecker` (§12.6); `IConfigMgrCacheClient`, `ConfigMgrCacheClient`; `IProfileRemover`, `ProfileRemover`; `RecycleBin` (constructor and `Query`).
+6. `RuleEvaluator`, `EvaluationOptions` and the special estimators (§12.8, §13.4) with the `RuleEvaluator_*` tests.
+7. App wiring: load the catalog in `App.OnStartup` (§18.2 step 3; a `RuleCatalogException` shows a fatal dialog and exits with code 1), the DI registrations that now exist, `AppState.Findings`, `UserSettings.PersonalFilesMode`, the Scan page evaluates and then navigates to Plan (§18.6), **Clean up** navigation enabled (it starts a scan when there is none), and the Settings controls for minimum ages, large-file threshold and personal-files mode.
+8. Plan page: `PlanViewModel`, `PlanSectionViewModel`, `FindingViewModel`, `FindingItemViewModel`, `PlanView`, `FindingDetailsPanel`, `SafetyToTextConverter`, `SafetyToBrushConverter`.
+9. Explore: `FindingRootIndex` badges and the **Why is this here?** context-menu item (opens Plan with that finding's details).
+
+**Phase 6 scope.** This phase is **read-only**: nothing may delete, move, recycle or change anything on the machine.
+
+| Item | In Phase 6 | Completed in |
+|---|---|---|
+| `RuleCatalogValidator` | Checks 1–8. | Check 9 (deny list) and `Validator_RejectsDeniedRoot` in Phase 7 |
+| `StoragePilotJsonContext` | `RuleCatalogDocument` only. | Phases 7–9 add their lines |
+| `PolicySettings` | The record only, with its defaults. DI registers `new PolicySettings()`. | `IPolicySource`, `RegistryPolicySource`, `PolicyReader` in Phase 9 |
+| `ConfigMgrCacheClient` | `IsAvailable` and `GetElements`. `DeleteElement` throws `NotSupportedException("Arrives in Phase 8.")`. | Phase 8 |
+| `ProfileRemover` | `GetCandidates` (read-only WMI query). `Remove` throws `NotSupportedException("Arrives in Phase 8.")`. Protected profiles come from `PolicySettings.ProtectedProfiles` (empty for now). | Phase 8 |
+| `RecycleBin` | Constructor and `Query`. | `MoveToRecycleBin` and `Empty` in Phase 7 |
+| Plan page | Everything in §18.6 for Plan and the details panel, except: **Clean selected** is visible but disabled, tooltip "Available in the next build". | Phase 7 |
+| Explore context menu | Adds **Why is this here?** | Move to Recycle Bin and Exclude in Phase 7 |
+| Tests | Use fakes (`Infrastructure/Fakes.cs`) for `ISystemProbe`, `IConfigMgrCacheClient` and `IProfileRemover`. No test may need ConfigMgr, admin rights or real system folders (§0.3). | — |
+
+**Acceptance:** catalog and rules tests pass; on a dev machine the plan lists sensible findings whose sizes match Explore for the same folders (human check).
+**DO NOT:** edit the catalog text or paths, or add any code that deletes, moves or recycles.
 
 ### Phase 7: Safety guard and user-scope cleanup
 **Read:** §14, §15 (except §15.6.3–§15.6.7 and §15.6.9), §18.6 (Confirm, Progress, Results), §20.3.
 **Tasks:**
-1. **Write all §14.5 guard tests first**, then implement `DenyList` and `PathSafetyGuard` until they pass.
+1. **Write all §14.5 guard tests first**, then implement `DenyList` and `PathSafetyGuard` until they pass. Then add `RuleCatalogValidator` check 9 (§12.4) and `Validator_RejectsDeniedRoot`.
 2. `FileDeleter`, `RecycleBin` (move and empty), `SafeTreeWalker`.
 3. Executors: `DeleteMatchingFiles`, `DeleteItems`, `RecycleItems`, `EmptyRecycleBin`, `OneDriveFreeUpSpace`.
 4. `CleanupPlanBuilder`, `CleanupMutex`, `CleanupRunner` with a temporary `IMachineActionHost` that returns `NotRun` / "Needs administrator" for every machine action.
