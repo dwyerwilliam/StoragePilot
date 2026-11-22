@@ -4299,7 +4299,8 @@ public sealed partial class TreeRowViewModel : ObservableObject
 **Toolbar, zoom and breadcrumbs** (`ExploreViewModel`):
 - `TreemapRoot` (`DirectoryNode`, starts at `scan.Root`) is what the treemap shows. `Breadcrumbs` (`ObservableCollection<DirectoryNode>`) holds the chain from `scan.Root` to `TreemapRoot`.
 - `ZoomCommand(DirectoryNode)` sets `TreemapRoot`. `ZoomOutCommand` goes to the parent (disabled at the scan root). `NavigateBreadcrumbCommand(DirectoryNode)` jumps to that crumb.
-- Zoom changes **only** the treemap. The tree keeps its rows; selection still syncs.
+- `ZoomCommand` (double-click, Enter) changes **only** the treemap. The tree keeps its rows; selection still syncs.
+- `ZoomOutCommand` and `NavigateBreadcrumbCommand` also select the folder they go to (`SelectedNode = NodeRef.ForDirectory(folder)`, helper `ZoomAndSelect`). The tree then scrolls to that folder's row, so the breadcrumbs, the tree and the treemap all show the same place. The tree keeps its expanded rows. **DO NOT** leave the old selection when going up: a human check found the tree then still shows the deeper folder while the breadcrumbs show its ancestor.
 - `ColorMode` toggle (Category / File type). `ShowFreeSpace` and `ShowUnknownSpace` toggles are visible only while `TreemapRoot == scan.Root`; elsewhere the treemap gets `false` for both. Defaults: `ShowUnknownSpace = true` (it is part of used space), `ShowFreeSpace = false` (on a mostly empty drive it would dwarf the content).
 - `IsDarkTheme` mirrors `ThemeService.IsDark` (update on `ThemeChanged`) and binds to the treemap.
 

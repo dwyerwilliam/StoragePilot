@@ -238,14 +238,25 @@ public sealed partial class ExploreViewModel : ObservableObject, INavigationAwar
     {
         if (TreemapRoot?.Parent is { } parent)
         {
-            TreemapRoot = parent;
+            ZoomAndSelect(parent);
         }
     }
 
     [RelayCommand]
     private void NavigateBreadcrumb(DirectoryNode? node)
     {
-        Zoom(node);
+        if (node is not null)
+        {
+            ZoomAndSelect(node);
+        }
+    }
+
+    /// <summary>Zoom out and breadcrumbs also select the folder, so the tree scrolls to its row and the breadcrumbs,
+    /// the tree and the treemap all show the same place (§18.6).</summary>
+    private void ZoomAndSelect(DirectoryNode folder)
+    {
+        TreemapRoot = folder;
+        SelectedNode = NodeRef.ForDirectory(folder);
     }
 
     [RelayCommand]
