@@ -1364,7 +1364,12 @@ DO NOT:
 - Use `FindFirstFileW` / `Directory.EnumerateFiles` in the scanner. They don't return size on disk or file IDs.
 - Read `LastAccessTime`. It is often disabled or stale.
 
-If a reparse point reports `tag == 0` (rare), call `ReadReparseTag(fullPath)`. It opens the entry with `FILE_READ_ATTRIBUTES` and `FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT`, and calls `GetFileInformationByHandleEx(FileAttributeTagInfo)` (struct: `uint FileAttributes; uint ReparseTag;`, 8 bytes). If that fails too, treat the entry as a **non-traversable** reparse point.
+If a reparse point reports `tag == 0` (rare), call `ReadReparseTag(fullPath)`. Signature, in `DirectoryEnumerator`:
+```csharp
+/// <returns>The reparse tag, or 0 if it could not be read (treat 0 as non-traversable).</returns>
+public static uint ReadReparseTag(string fullPath)
+```
+It opens the entry (through `PathUtil.ToLongPathForm`) with `FILE_READ_ATTRIBUTES` and `FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT`, and calls `GetFileInformationByHandleEx(FileAttributeTagInfo)` (struct: `uint FileAttributes; uint ReparseTag;`, 8 bytes). If that fails too, treat the entry as a **non-traversable** reparse point.
 
 ### 7.5 `PrivilegeHelper.cs`
 ```csharp
@@ -4597,13 +4602,13 @@ Each phase ends with a working, tested increment. **Do not start phase N+1 until
 **DO NOT:** add packages beyond §1.2, or create any code for later phases.
 
 ### Phase 1: Model, paths and native layer
-**Read:** §6, §7, §14.2.
+**Read:** §6, §7, §14.2, §22.2, and the Paths and Native rows of §22.3.
 **Tasks:**
-1. All model types in §6 (`ScanResult` methods fully implemented).
-2. `PathUtil` and its tests. Then add `TestSandbox.AssertInside` (§22.2).
+1. `PathUtil` (§14.2) and its tests (the `PathUtil_*` tests in §22.3). Then add `TestSandbox.AssertInside` (§22.2). `PathUtil` comes first because `ScanResult` and `DirectoryEnumerator` use it.
+2. All model types in §6 (`ScanResult` methods fully implemented).
 3. `Win32Constants`, `NativeMethods`, `RawEntry`. Then add `TestSandbox.CreateHardLink` (§22.2).
-4. `DirectoryEnumerator` (including `ReadReparseTag`) and its tests.
-5. `PrivilegeHelper` (test: returns false and doesn't throw when not elevated).
+4. `DirectoryEnumerator` (including `ReadReparseTag`) and its tests (the `DirectoryEnumerator_*` tests in §22.3).
+5. `PrivilegeHelper`, with the test `PrivilegeHelper_ReturnsFalseWhenNotElevated`. If `System.Environment.IsPrivilegedProcess` is true, the test only checks that the call does not throw. Otherwise it also asserts `false`. Pass `Serilog.Core.Logger.None` as the logger.
 
 **Acceptance:** native tests pass; enumerator sizes equal `FileInfo.Length`; long paths and Unicode names work.
 **DO NOT:** use `FindFirstFile` or `Directory.Enumerate*` in the enumerator.
