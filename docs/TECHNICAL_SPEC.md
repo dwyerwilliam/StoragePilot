@@ -455,6 +455,7 @@ If `MVVMTK0045` appears (it should not with an unversioned TFM), stop and ask. D
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="StoragePilot.Core.Tests" />
+    <InternalsVisibleTo Include="StoragePilot" />   <!-- the App assembly: ShellService and FileTypeDescriptionService call NativeMethods. Phase 5 adds this line. -->
   </ItemGroup>
 </Project>
 ```
@@ -1183,6 +1184,16 @@ internal static partial class NativeMethods
     [DllImport("shell32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool SHObjectProperties(IntPtr hwnd, uint shopObjectType, string pszObjectName, string? pszPropertyPage);
+
+    // Added in Phase 5 for ShellService.OpenFolderAndSelect (no explorer.exe command line, G-11).
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    internal static extern IntPtr ILCreateFromPathW(string pszPath);
+
+    [DllImport("shell32.dll", ExactSpelling = true)]
+    internal static extern void ILFree(IntPtr pidl);
+
+    [DllImport("shell32.dll", ExactSpelling = true)]
+    internal static extern int SHOpenFolderAndSelectItems(IntPtr pidlFolder, uint cidl, IntPtr apidl, uint dwFlags);
 
     // ---------- cldapi (cloud files) ----------
     [DllImport("cldapi.dll", ExactSpelling = true)]
@@ -3975,7 +3986,9 @@ XAML structure:
   </Grid>
 </UserControl>
 ```
-Dependency properties: `Root` (`DirectoryNode?`), `Scan` (`ScanResult?`), `SelectedNode` (`NodeRef?`, two-way by default), `ColorMode` (`TreemapColorMode { Category, FileType }`), `HighlightExtensionId` (`int`, -1 = none), `ShowFreeSpace` (`bool`), `ShowUnaccounted` (`bool`), `ZoomCommand` (`ICommand?`, invoked with a `DirectoryNode` on double-click).
+Dependency properties: `Root` (`DirectoryNode?`), `Scan` (`ScanResult?`), `SelectedNode` (`NodeRef?`, two-way by default), `ColorMode` (`TreemapColorMode { Category, FileType }`), `HighlightExtensionId` (`int`, -1 = none), `ShowFreeSpace` (`bool`), `ShowUnaccounted` (`bool`), `IsDarkTheme` (`bool`, picks the free-space color), `ZoomCommand` (`ICommand?`, invoked with a `DirectoryNode` on double-click).
+
+The control owns one private `TreemapLayoutEngine` (it is stateless). It does **not** resolve anything from DI. The tooltip's category text is `ColorPalette.LegendLabel(category)`.
 
 Render pipeline:
 1. Any render-affecting property change, or `SizeChanged`, calls `RequestRender()`. This restarts a 150 ms `DispatcherTimer` (debounce).
@@ -4066,8 +4079,8 @@ public static class Program
 
 `App.OnStartup`:
 1. Hook `DispatcherUnhandledException` (log Fatal, show a friendly error, `e.Handled = true`), `TaskScheduler.UnobservedTaskException` (log, `SetObserved()`), and `AppDomain.CurrentDomain.UnhandledException` (log Fatal).
-2. Load `UserSettings` and apply the theme (§18.7).
-3. Build the service provider (§18.3). Load the rule catalog **now**: a catalog error shows a fatal dialog and exits with code 1.
+2. Build the service provider (§18.3), then resolve `SettingsService` and `ThemeService` from it: load `UserSettings` and apply the theme (§18.7).
+3. Use the service provider for everything else. Load the rule catalog **now**: a catalog error shows a fatal dialog and exits with code 1.
 4. Create `MainWindow` with `DataContext = MainViewModel`, restore its placement, and show it. Navigate to Home.
 5. Start `EnvironmentDetector.DetectAsync` in the background. Home shows "Checking this PC…" until it completes.
 
@@ -4084,9 +4097,68 @@ public static class Program
 ### 18.4 Shell and navigation
 - `MainWindow.xaml`: a two-column grid. On the left, a `ListBox` of nav items (icon and text: Home, Clean up, Explore, History; Settings pinned at the bottom). On the right, a banner `ItemsControl` (top) plus `ContentControl Content="{Binding CurrentPage}"`. A status bar sits at the bottom.
 - `MainWindow.Resources` holds one implicit `DataTemplate` per page ViewModel, for example `<DataTemplate DataType="{x:Type vm:HomeViewModel}"><views:HomeView /></DataTemplate>`.
-- `NavigationService.NavigateTo<TViewModel>()` resolves the VM from DI, sets `MainViewModel.CurrentPage`, and awaits `INavigationAware.OnNavigatedToAsync()` if implemented.
+- `NavigationService.NavigateTo<TViewModel>()` resolves the VM from DI, sets `NavigationService.CurrentPage`, and awaits `INavigationAware.OnNavigatedToAsync()` if implemented. `MainWindow` binds its `ContentControl` to `Navigation.CurrentPage` through `MainViewModel.Navigation` (this avoids a DI cycle between `MainViewModel` and `NavigationService`).
 - Nav items for Clean up and Explore are disabled while `AppState.Scan` is null. Clicking Clean up with no scan starts a scan.
 - `MainViewModel.Banners` (`ObservableCollection<BannerViewModel>`) shows: over-the-shoulder elevation, report-only policy, a stale scan, FSLogix, and virtual desktop notices.
+
+#### 18.4.1 Service contracts (`StoragePilot.App.Services`)
+Public members only. Everything else (private fields, XAML layout, extra view-model properties needed for binding) is the implementer's choice.
+```csharp
+public interface INavigationAware { Task OnNavigatedToAsync(); }
+
+public sealed partial class NavigationService : ObservableObject
+{
+    public NavigationService(IServiceProvider services);
+    [ObservableProperty] private object? _currentPage;
+    public Task NavigateTo<TViewModel>() where TViewModel : class;
+}
+
+public sealed class DialogService
+{
+    public void ShowError(string message);            // MessageBox, Error icon, owner = the main window, title "Storage Pilot"
+    public void ShowInfo(string message);
+    public bool Confirm(string title, string message); // MessageBox OK/Cancel; true on OK
+}
+
+public sealed class ShellService
+{
+    public void OpenFolderAndSelect(string path);     // ILCreateFromPathW + SHOpenFolderAndSelectItems(pidl, 0, IntPtr.Zero, 0) + ILFree in finally
+    public void OpenFolder(string folderPath);        // Process.Start(new ProcessStartInfo(folderPath) { UseShellExecute = true })
+    public void CopyPath(string path);                // Clipboard.SetText on the UI thread
+    public void ShowProperties(string path);          // SHObjectProperties(main window hwnd, SHOP_FILEPATH, path, null)
+}
+
+public sealed partial class SelectionService : ObservableObject
+{
+    [ObservableProperty] private NodeRef? _selected;  // the generated setter already ignores equal values (loop guard)
+}
+
+public sealed class ThemeService
+{
+    public bool IsDark { get; }                        // the theme actually shown (false in high contrast)
+    public event EventHandler? ThemeChanged;
+    public void Apply(UserSettings settings);          // §18.7
+}
+
+public sealed class SettingsService
+{
+    public SettingsService(Serilog.ILogger log);
+    public UserSettings Current { get; }
+    public UserSettings Load();                        // once at startup; corrupt file → logged, renamed to settings.bad.json, defaults
+    public void Save(UserSettings settings);           // sets Current; writes settings.json.tmp, then File.Move(tmp, settings.json, overwrite: true)
+}
+
+public sealed class FileTypeDescriptionService
+{
+    public string GetDescription(string extension);    // §18.6 ExtensionListViewModel; cached; UI thread only
+}
+
+public sealed class ElevationService
+{
+    public bool CanRestartElevated { get; }            // false when already elevated (Phase 9 also checks policy.DisableElevation)
+    public void RestartElevated();                     // §16.6
+}
+```
 
 Guided flow:
 ```
@@ -4178,6 +4250,17 @@ public sealed partial class TreeRowViewModel : ObservableObject
 
 `ExtensionListViewModel`: rows with swatch, extension (`(no extension)` for id 0), description (`FileTypeDescriptionService`: `SHGetFileInfoW("x" + ext, FILE_ATTRIBUTE_NORMAL, …, SHGFI_TYPENAME | SHGFI_USEFILEATTRIBUTES)` on the UI thread, cached), bytes, percent, files. Selecting a row sets `HighlightExtensionId`. Selecting it again clears it.
 
+**Toolbar, zoom and breadcrumbs** (`ExploreViewModel`):
+- `TreemapRoot` (`DirectoryNode`, starts at `scan.Root`) is what the treemap shows. `Breadcrumbs` (`ObservableCollection<DirectoryNode>`) holds the chain from `scan.Root` to `TreemapRoot`.
+- `ZoomCommand(DirectoryNode)` sets `TreemapRoot`. `ZoomOutCommand` goes to the parent (disabled at the scan root). `NavigateBreadcrumbCommand(DirectoryNode)` jumps to that crumb.
+- Zoom changes **only** the treemap. The tree keeps its rows; selection still syncs.
+- `ColorMode` toggle (Category / File type). `ShowFreeSpace` and `ShowUnknownSpace` toggles are visible only while `TreemapRoot == scan.Root`; elsewhere the treemap gets `false` for both.
+- `IsDarkTheme` mirrors `ThemeService.IsDark` (update on `ThemeChanged`) and binds to the treemap.
+
+**Search** (`TreeGridViewModel.ApplyFilter(string? text)`, debounced 300 ms in `ExploreViewModel`):
+- Empty or whitespace: `Load(scan.Root)` again (restoring the previous expanded set).
+- Otherwise walk the whole tree on a background thread with an explicit stack, collect up to **500** directories and files whose name contains the text (`OrdinalIgnoreCase`), then show those rows together with their ancestor rows (expanded). If the cap was hit, add one info row: "Showing the first 500 matches".
+
 Selection sync: `SelectionService.Selected` (`NodeRef?`) is the single source of truth. The tree, the treemap (`SelectedNode` binding) and the status bar subscribe. Guard against loops by ignoring a set that equals the current value.
 
 `FindingRootIndex` (in ExploreViewModel): after evaluation, collect `(rootPath, Finding)` pairs for every expanded target root of every finding that is not `NotApplicable` or `DisabledByPolicy`. A row's `RuleBadge` = "Cleanable: {title}" (or "Explains: {title}" for InfoOnly) for the longest root that `IsSameOrUnder` matches the row's path.
@@ -4189,10 +4272,14 @@ Context menu: Open in File Explorer, Copy path, Properties (`SHObjectProperties(
 
 **SettingsView / SettingsViewModel (SCR-09)**: bound to `UserSettings`:
 ```csharp
+public enum ThemeChoice { System, Light, Dark }
+
+public sealed record WindowPlacementSettings(double Left, double Top, double Width, double Height, bool IsMaximized);
+
 public sealed record UserSettings
 {
-    public ThemeChoice Theme { get; init; } = ThemeChoice.System;          // System, Light, Dark
-    public DeleteMode PersonalFilesMode { get; init; } = DeleteMode.RecycleBin;
+    public ThemeChoice Theme { get; init; } = ThemeChoice.System;
+    public DeleteMode PersonalFilesMode { get; init; } = DeleteMode.RecycleBin;   // added in Phase 6 (DeleteMode is a rule enum)
     public Dictionary<string, int> MinAgeOverrides { get; init; } = new(); // ruleId → days (raise-only, §18.6.1)
     public long LargeFileThresholdBytes { get; init; } = 1L << 30;         // 100 MB .. 10 GB
     public List<string> Exclusions { get; init; } = new();
@@ -4200,7 +4287,7 @@ public sealed record UserSettings
     public WindowPlacementSettings? Window { get; init; }
 }
 ```
-Stored as `%LOCALAPPDATA%\StoragePilot\settings.json` via an App-level `AppJsonContext` (source-generated, in `Services/AppJsonContext.cs`). A corrupt file is logged, renamed to `settings.bad.json`, and defaults are used.
+`ThemeChoice` and `WindowPlacementSettings` live in `UserSettings.cs` (small types used only with it, G-21). Stored as `%LOCALAPPDATA%\StoragePilot\settings.json` (`AppPaths.SettingsFile`) via an App-level `AppJsonContext` (source-generated, in `Services/AppJsonContext.cs`). A corrupt file is logged, renamed to `settings.bad.json`, and defaults are used.
 
 #### 18.6.1 How settings affect rules
 - `MinAgeOverrides` can only **raise** a target's `MinAgeDays` (`effective = Math.Max(catalog, override)`). Allowed for `user.temp`, `user.downloads-installers`, `user.old-outlook-ost` and `user.onedrive-free-up-space` (the last applies to `minDaysSinceWrite`). Use `RuleOverrides.Apply(rule, settings)` in `Rules/RuleOverrides.cs`, which returns a new `RuleDefinition` using `with` expressions. The evaluator and executors both use it.
@@ -4251,6 +4338,18 @@ Binary units with Explorer labels: `bytes`, `KB`, `MB`, `GB`, `TB` (1 KB = 1024 
 - `< 1024` → `"{n} bytes"` (`"0 bytes"`, `"512 bytes"`).
 - Otherwise divide until `< 1024` (stop at TB). If the value is `< 100`, show 1 decimal (`"1.0 KB"`, `"12.4 GB"`). Otherwise 0 decimals (`"820 MB"`, `"128 GB"`).
 - Use `CultureInfo.CurrentCulture` for the decimal separator. Never pass sizes through `double.ToString()` without a format.
+
+`TextShortener` (Core, `Formatting/TextShortener.cs`, added in Phase 5):
+```csharp
+public static class TextShortener
+{
+    /// <summary>"C:\Users\dana\AppData\…\Teams\Cache" style: keeps the start and the end, "…" in the middle, total length = maxChars.</summary>
+    public static string MiddleEllipsis(string text, int maxChars);
+}
+```
+- If `text.Length <= maxChars`, return `text`. If `maxChars < 5`, return `text[..maxChars]`.
+- Otherwise keep `(maxChars - 1) / 2` characters from the start and the rest of the budget (minus 1 for `…`) from the end.
+- Test `TextShortener_MiddleEllipsis`: short text unchanged; a 100-character text with `maxChars = 80` returns exactly 80 characters that start with the original start, end with the original end, and contain one `…`.
 
 ---
 
@@ -4706,7 +4805,7 @@ Each phase ends with a working, tested increment. **Do not start phase N+1 until
 **DO NOT:** look at WinDirStat source code.
 
 ### Phase 5: App shell, Home, Scan, Explore
-**Read:** §17.7, §18 (except Plan, Confirm, Progress and Results pages), §20.1.
+**Read:** §16.6, §17.7, §18 (except Plan, Confirm, Progress and Results pages), §20.1, and the "Phase 5 scope" table below. The Core types you bind to already exist (Phases 1–4); read their source files instead of the spec sections.
 **Tasks:**
 1. DI (§18.3, registering only what exists so far), `AppState`, `NavigationService`, `DialogService`, `MainWindow` navigation and banners. Complete `App.OnStartup` steps 2–5 of §18.2, except loading the rule catalog (Phase 6).
 2. `ThemeService`, `Theme.xaml`, `Styles.xaml`, `Icons.xaml`, merged into the `ResourceDictionary` in `App.xaml` (§18.2).
@@ -4715,6 +4814,24 @@ Each phase ends with a working, tested increment. **Do not start phase N+1 until
 5. `TreemapView` control.
 6. Explore page: tree grid, file types, treemap, selection sync, breadcrumbs, zoom, search, and a context menu with **only** Open in File Explorer, Copy path, and Properties.
 7. `SettingsService`, `UserSettings` (theme, window placement, exclusions UI), Settings page.
+
+8. `TextShortener` (§18.9) and its test.
+
+**Phase 5 scope.** Several §18 pages and members depend on later phases. In Phase 5, build them exactly like this, and leave clearly named gaps for later:
+
+| Item | In Phase 5 | Completed in |
+|---|---|---|
+| Core `.csproj` | Add `<InternalsVisibleTo Include="StoragePilot" />` (§3.3). The only `.csproj` change allowed in Phase 5. | — |
+| `NativeMethods` | Add `ILCreateFromPathW`, `ILFree`, `SHOpenFolderAndSelectItems` (§7.2). | — |
+| `AppState` | `Environment`, `Volume`, `Scan`, `IsCleanupRunning` only. | `Findings` Phase 6, `LastCleanup` Phase 7 |
+| `UserSettings` | Everything except `PersonalFilesMode`. Settings page: theme and exclusions only. | `PersonalFilesMode`, min-age and large-file controls Phase 6 |
+| Navigation | Home, Explore and Settings work. **Clean up** and **History** are visible but disabled, tooltip "Available in a later build". | Clean up Phase 6, History Phase 9 |
+| Scan page | After the scan: set `AppState.Scan` and `AppState.Volume`, then navigate to **Explore**. No rule evaluation. | Evaluation and Plan Phase 6 |
+| Home health | Thresholds 15% (low) and 5% (critical), the `PolicySettings` defaults, as constants. `CanRestartElevated` = not elevated. | Policy values Phase 9 |
+| Banners | Over-the-shoulder, stale scan, FSLogix, virtual desktop. | Report-only Phase 9 |
+| Explore | Tree, file types, treemap, selection sync, breadcrumbs, zoom, search, color mode, free/unknown toggles. Context menu: **only** Open in File Explorer, Copy path, Properties. `RuleBadge` stays null. | Badges and "Why is this here?" Phase 6; Move to Recycle Bin and Exclude Phase 7 |
+| Converters | `SizeToTextConverter`, `CategoryToBrushConverter`, `DepthToIndentConverter`, `InverseBooleanConverter`. | `SafetyToText/BrushConverter` Phase 6 |
+| `MainWindow.Closing` prompt | Not needed yet. | Phase 7 |
 
 **Acceptance (manual):** scan a real C:, then Explore. Selection syncs both ways, double-click zooms, a resize re-renders in under 500 ms, the UI never freezes, and dark and high-contrast modes are readable.
 **DO NOT:** use `TreeView`, or touch `WriteableBitmap` off the UI thread.

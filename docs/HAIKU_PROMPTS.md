@@ -156,7 +156,7 @@ The commit hash and message, or "Not committed" and why.
 | Placeholder | Value |
 |---|---|
 | `{FOLDER}` | The main repository folder, or the worktree path for wave 3 lanes. |
-| `{CSPROJ_EXCEPTION}` | Phase 0: ` (except creating them in Phase 0 tasks 1 and 2, exactly as §3 shows)`. Phase 6: ` (except adding the rules.json EmbeddedResource item that §3.3 shows)`. Every other lane: empty. |
+| `{CSPROJ_EXCEPTION}` | Phase 0: ` (except creating them in Phase 0 tasks 1 and 2, exactly as §3 shows)`. Phase 5: ` (except adding the InternalsVisibleTo line for StoragePilot that §3.3 shows)`. Phase 6: ` (except adding the rules.json EmbeddedResource item that §3.3 shows)`. Every other lane: empty. |
 
 ### 5.2 `{FINISH}`: pick one
 
