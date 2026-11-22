@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Headless journey J1 for a disposable Windows container or VM (TECHNICAL_SPEC 22.5). It is NOT part of
+       StoragePilot.sln and is never built or run by the normal build. Run it only through Run-J1InContainer.ps1. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>J1Harness</AssemblyName>
+    <RootNamespace>StoragePilot.J1Harness</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\StoragePilot.Core\StoragePilot.Core.csproj" />
+  </ItemGroup>
+
+</Project>

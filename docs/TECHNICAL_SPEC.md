@@ -403,6 +403,8 @@ StoragePilot/
    │  └─ Formatting/…Tests.cs
    └─ manual/
       ├─ Seed-TestData.ps1
+      ├─ Run-J1InContainer.ps1     (headless J1 in a throwaway Windows container)
+      ├─ J1Harness/                (console app, NOT in StoragePilot.sln: J1Harness.csproj, Program.cs)
       └─ MANUAL_TEST_SCRIPT.md
 ```
 
@@ -4893,6 +4895,8 @@ Create `tests/manual/Seed-TestData.ps1`, which seeds a **disposable VM** with:
 - A snapshot of all file paths and sizes under `C:\Users` before cleanup (`before.csv`), for diffing after.
 
 The script must refuse to run unless the environment variable `SP_TEST_VM` equals `1`, so nobody seeds their real machine by accident.
+
+**Headless J1 in a container.** `tests/manual/Run-J1InContainer.ps1` (Docker Desktop in Windows-container mode) publishes `tests/manual/J1Harness` and runs it in a throwaway `mcr.microsoft.com/dotnet/sdk:10.0-windowsservercore-ltsc2025` container (`--rm`) as `ContainerUser`, a standard user. `tests/manual` and the harness are mounted read-only. Inside: `Seed-TestData.ps1`, then `J1Harness`, which scans C:, evaluates, selects what J1 selects (every preselected user-scope bulk finding, plus every item of `user.downloads-installers`), runs the real `CleanupRunner` wired like `CleanupSessionFactory`, snapshots `C:\Users` again, and fails if: any removed file is outside the selected roots or approved items; a seeded survivor (fresh temp files, locked file, hard links, 2 GB video, junction loop) is gone; an old temp file remains; or measured free space did not grow. Exit code 0 = PASS. A container has no desktop, so this covers the deletion diff of J1 but **not** the Confirm, Progress and Results screens; those are checked on a desktop VM or Windows Sandbox (Phase 10).
 
 VM matrix: (1) Windows 11 25H2 standalone, (2) Windows 11 24H2 domain-joined with the ConfigMgr client and Patch My PC-published content in `ccmcache`, (3) an Intune-enrolled VM with the IME, (4) an ARM64 device or VM. Run each in light, dark, and a high-contrast theme, and once at 200% text size.
 

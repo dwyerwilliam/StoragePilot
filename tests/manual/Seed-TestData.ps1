@@ -114,7 +114,18 @@ $pending = New-Object System.Collections.Generic.Stack[string]
 $pending.Push('C:\Users')
 while ($pending.Count -gt 0) {
     $directory = $pending.Pop()
-    foreach ($child in [System.IO.Directory]::EnumerateFileSystemEntries($directory)) {
+    # Listing a folder the user cannot read (another profile, for example) throws here, outside the per-child try below.
+    try {
+        $children = @([System.IO.Directory]::GetFileSystemEntries($directory))
+    }
+    catch [System.UnauthorizedAccessException] {
+        continue
+    }
+    catch [System.IO.IOException] {
+        continue
+    }
+
+    foreach ($child in $children) {
         try {
             $info = [System.IO.FileInfo]::new($child)
             if (($info.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) {
