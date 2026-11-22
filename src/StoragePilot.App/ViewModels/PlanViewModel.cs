@@ -69,12 +69,16 @@ public sealed partial class PlanViewModel : ObservableObject, INavigationAware
     {
         if (_state.Findings is null)
         {
-            EmptyText = "Scan your PC to see what can be cleaned.";
+            // After a cleanup the findings are dropped (ProgressViewModel), so the old plan can never be cleaned twice.
+            EmptyText = _state.Scan?.IsStale == true
+                ? "You cleaned up since the last scan. Analyze again to see what is left."
+                : "Scan your PC to see what can be cleaned.";
             foreach (PlanSectionViewModel section in Sections)
             {
                 section.Findings.Clear();
             }
 
+            SelectedFinding = null;
             HasFindings = false;
             RecalculateHeader();
             return Task.CompletedTask;
@@ -255,7 +259,23 @@ public sealed partial class PlanViewModel : ObservableObject, INavigationAware
     }
 
     /// <summary>Clean selected is enabled only when something is selected and no cleanup is running.</summary>
-    public bool CanClean => _hasSelection && !_state.IsCleanupRunning;
+    /// <summary>Also false for an out-of-date scan: a plan from before a cleanup must never run again.</summary>
+    public bool CanClean => _hasSelection && !_state.IsCleanupRunning && _state.Findings is not null
+                            && _state.Scan?.IsStale != true;
+
+    /// <summary>The empty state's "Analyze again" button (and the first scan when there is none).</summary>
+    [RelayCommand]
+    private async Task AnalyzeAsync()
+    {
+        try
+        {
+            await _navigation.NavigateTo<ScanViewModel>();
+        }
+        catch (Exception ex)
+        {
+            _log.Error(ex, "Could not start a scan from the Plan");
+        }
+    }
 
     [RelayCommand]
     private void CloseDetails()

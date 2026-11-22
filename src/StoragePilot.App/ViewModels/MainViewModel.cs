@@ -68,13 +68,14 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
-    /// <summary>Clean up shows the Plan. With no scan yet it starts one (§18.4).</summary>
+    /// <summary>Clean up shows the Plan. With no scan yet, or a scan that is out of date because a cleanup ran since,
+    /// it starts a new scan instead, so an old plan can never be cleaned twice (§18.4).</summary>
     [RelayCommand]
     private async Task NavigateCleanupAsync()
     {
         try
         {
-            if (_state.Scan is null)
+            if (_state.Scan is null || _state.Scan.IsStale || _state.Findings is null)
             {
                 await Navigation.NavigateTo<ScanViewModel>();
             }

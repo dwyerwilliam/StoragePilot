@@ -167,6 +167,12 @@ public sealed partial class ExploreViewModel : ObservableObject, INavigationAwar
         {
             LoadScan(scan);
         }
+        else if (_state.Findings is null && !ReferenceEquals(_badges, FindingRootIndex.Empty))
+        {
+            // A cleanup dropped the findings: their "Cleanable" badges no longer describe the disk.
+            _badges = FindingRootIndex.Empty;
+            Tree.Refresh();
+        }
 
         // "Show in Explore" on the Plan asks for one node. Apply it after LoadScan, which resets the selection.
         if (_state.FocusNode is { } focus)

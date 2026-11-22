@@ -85,6 +85,19 @@
                             ToolTip="Remove the selected items"/>
                 </StackPanel>
                 <TextBlock Text="{Binding EmptyText}" Style="{StaticResource Body}" TextWrapping="Wrap"/>
+                <Button Content="Analyze again" Padding="12,4" Margin="0,8,0,0" HorizontalAlignment="Left"
+                        Command="{Binding AnalyzeCommand}">
+                    <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                            <Setter Property="Visibility" Value="Visible"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding HasFindings}" Value="True">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                </Button>
             </StackPanel>
 
             <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource Caption}" Margin="0,8,0,0"

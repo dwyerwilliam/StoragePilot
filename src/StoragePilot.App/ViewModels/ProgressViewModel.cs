@@ -70,6 +70,14 @@ public sealed partial class ProgressViewModel : ObservableObject, INavigationAwa
             stop.Dispose();
         }
 
+        // Files changed (even if the session failed partway), so the old findings describe a disk that no longer
+        // exists. Drop them and mark the scan out of date: the next Clean up starts a new Analyze (§18.6).
+        _state.Findings = null;
+        if (_state.Scan is { } staleScan)
+        {
+            staleScan.IsStale = true;
+        }
+
         if (result is null)
         {
             await _navigation.NavigateTo<PlanViewModel>();
@@ -86,11 +94,6 @@ public sealed partial class ProgressViewModel : ObservableObject, INavigationAwa
 
         OverallFraction = 1;
         _state.LastCleanup = result;
-        if (_state.Scan is { } scan)
-        {
-            scan.IsStale = true;
-        }
-
         await _navigation.NavigateTo<ResultsViewModel>();
     }
 
