@@ -107,4 +107,15 @@ public sealed class RuleCatalogTests
 
         Assert.Contains(errors, error => error.Contains("appears too early", StringComparison.Ordinal));
     }
+
+    [Fact]
+    public void Validator_RejectsDeniedRoot()
+    {
+        RuleCatalogDocument document = WithRule("machine.windows-update-cache", rule => WithTargets(rule, "{WinDir}\\System32"));
+
+        IReadOnlyList<string> errors = RuleCatalogValidator.Validate(document, new FakeKnownPaths());
+
+        Assert.Contains(errors, error => error.Contains("machine.windows-update-cache", StringComparison.Ordinal)
+                                         && error.Contains("resolves to protected location", StringComparison.Ordinal));
+    }
 }

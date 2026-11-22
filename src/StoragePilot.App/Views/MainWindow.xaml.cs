@@ -13,6 +13,13 @@ public partial class MainWindow : Window
 
     protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
     {
+        // A running cleanup keeps the window open until the current item ends (18.6).
+        if (DataContext is MainViewModel closeGate && !closeGate.CanClose())
+        {
+            e.Cancel = true;
+            return;
+        }
+
         base.OnClosing(e);
         if (e.Cancel)
         {

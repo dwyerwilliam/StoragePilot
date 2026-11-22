@@ -55,7 +55,7 @@ public sealed class RuleEvaluatorTests
             policy ?? new PolicySettings(),
             new PreconditionChecker(probe ?? new FakeSystemProbe()),
             new FakeConfigMgrCacheClient(),
-            new RecycleBin(false, Logger.None),
+            new RecycleBin(dryRun: true, Logger.None),
             new FakeProfileRemover(),
             Logger.None);
 

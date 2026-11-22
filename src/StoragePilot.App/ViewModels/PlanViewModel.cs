@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Serilog;
 using StoragePilot.App.Services;
+using StoragePilot.Core.Cleanup;
 using StoragePilot.Core.Formatting;
 using StoragePilot.Core.Platform;
 using StoragePilot.Core.Policy;
@@ -11,7 +12,7 @@ using StoragePilot.Core.Rules;
 
 namespace StoragePilot.App.ViewModels;
 
-/// <summary>Plan page (SCR-03). Shows the findings of the last scan. Phase 6 is read-only: "Clean selected" is disabled.</summary>
+/// <summary>Plan page (SCR-03). Shows the findings of the last scan and starts a cleanup after confirmation.</summary>
 public sealed partial class PlanViewModel : ObservableObject, INavigationAware
 {
     private readonly AppState _state;
@@ -20,10 +21,13 @@ public sealed partial class PlanViewModel : ObservableObject, INavigationAware
     private readonly PreconditionChecker _preconditions;
     private readonly PolicySettings _policy;
     private readonly SettingsService _settings;
+    private readonly DialogService _dialogs;
     private readonly ILogger _log;
+    private bool _hasSelection;
 
     public PlanViewModel(AppState state, NavigationService navigation, ShellService shell,
-                         PreconditionChecker preconditions, PolicySettings policy, SettingsService settings, ILogger log)
+                         PreconditionChecker preconditions, PolicySettings policy, SettingsService settings,
+                         DialogService dialogs, ILogger log)
     {
         _state = state;
         _navigation = navigation;
@@ -31,6 +35,7 @@ public sealed partial class PlanViewModel : ObservableObject, INavigationAware
         _preconditions = preconditions;
         _policy = policy;
         _settings = settings;
+        _dialogs = dialogs;
         _log = log;
 
         Sections =
@@ -150,6 +155,9 @@ public sealed partial class PlanViewModel : ObservableObject, INavigationAware
             }
         }
 
+        _hasSelection = Sections.Any(section => section.Findings.Any(finding => finding.IsSelectable && finding.IsSelected));
+        CleanCommand.NotifyCanExecuteChanged();
+
         TotalSelectedText = SizeFormatter.Format(selected);
         ProjectedFreeText = SizeFormatter.Format((_state.Volume?.FreeBytes ?? 0) + selected);
         HasUnknownSelected = unknown;
@@ -186,6 +194,68 @@ public sealed partial class PlanViewModel : ObservableObject, INavigationAware
     {
         SelectedFinding = row;
     }
+
+    /// <summary>Builds the plan from the selected rows, asks for confirmation, then opens Progress (18.6).</summary>
+    [RelayCommand(CanExecute = nameof(CanClean))]
+    private async Task CleanAsync()
+    {
+        EnvironmentInfo? env = _state.Environment;
+        if (env is null)
+        {
+            return;
+        }
+
+        var selections = new List<(Finding Finding, IReadOnlyList<FindingItem>? SelectedItems)>();
+        var chosen = new List<Finding>();
+        foreach (PlanSectionViewModel section in Sections)
+        {
+            foreach (FindingViewModel row in section.Findings)
+            {
+                if (!row.IsSelectable)
+                {
+                    continue;
+                }
+
+                if (row.IsPerItem)
+                {
+                    IReadOnlyList<FindingItem> items = row.Items.Where(item => item.IsSelected).Select(item => item.Item).ToList();
+                    if (items.Count == 0)
+                    {
+                        continue;
+                    }
+
+                    selections.Add((row.Finding, items));
+                }
+                else if (row.IsSelected)
+                {
+                    selections.Add((row.Finding, null));
+                }
+                else
+                {
+                    continue;
+                }
+
+                chosen.Add(row.Finding);
+            }
+        }
+
+        if (selections.Count == 0)
+        {
+            return;
+        }
+
+        CleanupPlan plan = CleanupPlanBuilder.Build(selections, env, _settings.Current.PersonalFilesMode, _settings.Current.Exclusions);
+        if (!_dialogs.ShowConfirmCleanup(new ConfirmViewModel(plan, chosen)))
+        {
+            return;
+        }
+
+        _state.PendingPlan = plan;
+        await _navigation.NavigateTo<ProgressViewModel>();
+    }
+
+    /// <summary>Clean selected is enabled only when something is selected and no cleanup is running.</summary>
+    public bool CanClean => _hasSelection && !_state.IsCleanupRunning;
 
     [RelayCommand]
     private void CloseDetails()

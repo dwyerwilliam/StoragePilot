@@ -3,6 +3,7 @@ using StoragePilot.App.Services;
 using StoragePilot.App.ViewModels;
 using StoragePilot.Core.Cleanup;
 using StoragePilot.Core.Cleanup.SystemAbstractions;
+using StoragePilot.Core.Logging;
 using StoragePilot.Core.Platform;
 using StoragePilot.Core.Policy;
 using StoragePilot.Core.Rules;
@@ -11,7 +12,7 @@ using Serilog;
 
 namespace StoragePilot.App.Composition;
 
-/// <summary>DI registrations (§18.3). Phase 6 adds the rules engine and its read-only services.</summary>
+/// <summary>DI registrations (§18.3). Phase 7 adds the cleanup executors, the audit log and the session factory.</summary>
 public static class ServiceRegistration
 {
     public static void Register(IServiceCollection services)
@@ -42,11 +43,23 @@ public static class ServiceRegistration
         services.AddSingleton(sp => new RecycleBin(dryRun: false, sp.GetRequiredService<ILogger>()));
         services.AddSingleton<RuleEvaluator>();
 
+        // Cleanup (§18.3). Each executor is an ICleanupExecutor; the registry rejects two for the same ActionType.
+        services.AddSingleton<ICleanupExecutor, DeleteMatchingFilesExecutor>();
+        services.AddSingleton<ICleanupExecutor, DeleteItemsExecutor>();
+        services.AddSingleton<ICleanupExecutor, RecycleItemsExecutor>();
+        services.AddSingleton<ICleanupExecutor, EmptyRecycleBinExecutor>();
+        services.AddSingleton<ICleanupExecutor, OneDriveFreeUpSpaceExecutor>();
+        services.AddSingleton<ExecutorRegistry>();
+        services.AddSingleton(sp => new AuditLog(AppPaths.UserAudit, null, sp.GetRequiredService<ILogger>()));
+        services.AddSingleton<CleanupSessionFactory>();
+
         services.AddSingleton<MainViewModel>();
         services.AddSingleton<HomeViewModel>();
         services.AddTransient<ScanViewModel>();
         services.AddSingleton<ExploreViewModel>();
         services.AddSingleton<PlanViewModel>();
         services.AddSingleton<SettingsViewModel>();
+        services.AddTransient<ProgressViewModel>();
+        services.AddTransient<ResultsViewModel>();
     }
 }

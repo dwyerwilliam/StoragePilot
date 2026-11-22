@@ -1,4 +1,6 @@
 using System.Windows;
+using StoragePilot.App.ViewModels;
+using StoragePilot.App.Views;
 
 namespace StoragePilot.App.Services;
 
@@ -19,6 +21,18 @@ public sealed class DialogService
     public bool Confirm(string title, string message)
     {
         return ShowWithTitle(message, title, MessageBoxButton.OKCancel, MessageBoxImage.Question) == MessageBoxResult.OK;
+    }
+
+    /// <summary>The cleanup confirmation (SCR-04). Returns true when the user confirms.</summary>
+    public bool ShowConfirmCleanup(ConfirmViewModel viewModel)
+    {
+        ArgumentNullException.ThrowIfNull(viewModel);
+        var dialog = new ConfirmDialog
+        {
+            Owner = Application.Current?.MainWindow,
+            DataContext = viewModel,
+        };
+        return dialog.ShowDialog() == true;
     }
 
     private static void Show(string message, MessageBoxButton buttons, MessageBoxImage icon)

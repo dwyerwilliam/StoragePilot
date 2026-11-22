@@ -251,7 +251,7 @@ StoragePilot/
 │  │  │  └─ PathSafetyGuard.cs
 │  │  ├─ Cleanup/
 │  │  │  ├─ CleanupPlan.cs
-│  │  │  ├─ CleanupAction.cs
+│  │  │  ├─ CleanupAction.cs           (also ApprovedItem)
 │  │  │  ├─ CleanupPlanBuilder.cs
 │  │  │  ├─ ActionResult.cs            (also ActionOutcome, SkipReason, SkippedItem)
 │  │  │  ├─ ActionProgress.cs
@@ -279,6 +279,7 @@ StoragePilot/
 │  │  │  │  ├─ IProfileRemover.cs
 │  │  │  │  └─ ProfileRemover.cs
 │  │  │  └─ Executors/
+│  │  │     ├─ ExecutorSupport.cs      (internal helpers: live roots, directory cleaning, tallies, progress)
 │  │  │     ├─ DeleteMatchingFilesExecutor.cs
 │  │  │     ├─ RecycleItemsExecutor.cs
 │  │  │     ├─ DeleteItemsExecutor.cs
@@ -3505,7 +3506,7 @@ Progress: report at most every 200 items or 250 ms, whichever comes first. Check
 #### 15.6.1 `DeleteMatchingFilesExecutor` (`DeleteMatchingFiles`)
 For each allowed root and its target:
 - `Mode == File`: if the file exists and `FileFilter.Matches`, then `Deleter.DeleteFile(path, [root], ExactFile)`.
-- `Mode == Directory`: for each `SafeTreeWalker.EnumerateFiles(root, target.Recurse, allowCloudFolders: false)` that passes the filter, call `Deleter.DeleteFile(file, [root], FileUnderRoot)`. Then, for each directory from `EnumerateDirectoriesDeepestFirst(root)`, call `Deleter.DeleteEmptyDirectory(dir, [root], EmptyDirectoryUnderRoot)`. Never delete `root` itself.
+- `Mode == Directory`: for each `SafeTreeWalker.EnumerateFiles(root, target.Recurse, allowCloudFolders: false)` that passes the filter, call `Deleter.DeleteFile(file, [root], FileUnderRoot)`. Then, **only when `target.Recurse` is true**, for each directory from `EnumerateDirectoriesDeepestFirst(root)`, call `Deleter.DeleteEmptyDirectory(dir, [root], EmptyDirectoryUnderRoot)` (a non-recursive target never touches subfolders, not even empty ones). Never delete `root` itself. The shared walking, tally and progress code lives in the internal `Executors/ExecutorSupport.cs`.
 - `BytesFreed` = sum of `Allocated` for deleted files.
 
 #### 15.6.2 `DeleteItemsExecutor` and `RecycleItemsExecutor` (`DeleteItems`, `RecycleItems`)
@@ -3640,7 +3641,7 @@ Not elevated ⇒ `NotRun`. Run `Path.Join(Environment.SystemDirectory, "Dism.exe
 2. Each approved item's path must be `IsSameOrUnder` one of the interactive user's OneDrive roots. Otherwise skip `Protected`.
 3. Walk files with `SafeTreeWalker.EnumerateFiles(path, recurse: true, allowCloudFolders: true, ct)`. A file qualifies if it is **hydrated** (no `OFFLINE`, no `RECALL_ON_DATA_ACCESS`), **not** `PINNED`, `Allocated > 0`, `max(creation, lastWrite)` is older than `minDaysSinceWrite`, and it is not excluded.
 4. For each qualifying file (unless `DryRun`): open it with `CreateFileW(longPath, FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES, FILE_SHARE_ALL, IntPtr.Zero, OPEN_EXISTING, 0, IntPtr.Zero)` and call `CfSetPinState(handle, CF_PIN_STATE_UNPINNED, CF_SET_PIN_FLAG_NONE, IntPtr.Zero)`. HRESULT 0 ⇒ count `Allocated` as requested bytes. Non-zero ⇒ skip `Other` with the HRESULT in hex.
-5. Message: `"OneDrive frees this space over the next few minutes."`
+5. Message: `"OneDrive frees this space over the next few minutes."` `BytesFreed` holds the **requested** bytes (the sum above); the session's measured free-space delta stays authoritative.
 
 This executor deletes nothing, so it does not use `FileDeleter`. **DO NOT** call `CfDehydratePlaceholder`; only the sync provider should.
 
@@ -4214,6 +4215,7 @@ public sealed class CleanupSessionFactory
 - User exclusions: `settings.Load().Exclusions` (read at session start, so a new exclusion applies to the next cleanup).
 - `PathTokenResolver(paths, env.OneDriveAccounts)`, `TargetExpander(log)`, `FileDeleter(guard, dryRun: false, log)`, `NowUtc = DateTime.UtcNow`, `OwnerWindow = ownerWindow`, `RecycleBin = recycleBin`.
 - **Phase 7:** the machine host is always `new PendingMachineActionHost()` (§15.2). Phase 8 replaces it with `InProcessMachineActionHost` / `WorkerClient`.
+- The runner gets a per-session catalog: `new RuleCatalog(catalog.Rules.Select(r => RuleOverrides.Apply(r, settings.MinAgeOverrides, settings.LargeFileThresholdBytes)).ToList())`, so executors delete with the same (raise-only) filters the evaluator used.
 
 ### 18.4 Shell and navigation
 - `MainWindow.xaml`: a two-column grid. On the left, a `ListBox` of nav items (icon and text: Home, Clean up, Explore, History; Settings pinned at the bottom). On the right, a banner `ItemsControl` (top) plus `ContentControl Content="{Binding CurrentPage}"`. A status bar sits at the bottom.

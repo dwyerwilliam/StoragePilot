@@ -1,3 +1,4 @@
+using StoragePilot.Core.Cleanup;
 using StoragePilot.Core.Cleanup.SystemAbstractions;
 using StoragePilot.Core.Platform;
 using StoragePilot.Core.Rules;
@@ -66,4 +67,28 @@ public sealed class FakeProfileRemover : IProfileRemover
                                                          string interactiveSid, string processSid) => Candidates;
 
     public void Remove(string sid) => RemovedSids.Add(sid);
+}
+
+/// <summary>Records calls to the machine host and returns NotRun for every action. It never runs anything.</summary>
+public sealed class FakeMachineActionHost : IMachineActionHost
+{
+    private readonly Action? _onRun;
+
+    public FakeMachineActionHost(Action? onRun = null)
+    {
+        _onRun = onRun;
+    }
+
+    public int CallCount { get; private set; }
+
+    public Task<IReadOnlyList<ActionResult>> RunAsync(IReadOnlyList<CleanupAction> actions, CleanupPlan plan,
+                                                      IProgress<ActionProgress> progress, CancellationToken stopToken)
+    {
+        CallCount++;
+        _onRun?.Invoke();
+        IReadOnlyList<ActionResult> results = actions
+            .Select(action => new ActionResult { RuleId = action.RuleId, Outcome = ActionOutcome.NotRun, Message = "Test host." })
+            .ToList();
+        return Task.FromResult(results);
+    }
 }

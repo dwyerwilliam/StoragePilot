@@ -24,6 +24,12 @@
         <DataTemplate DataType="{x:Type vm:SettingsViewModel}">
             <views:SettingsView/>
         </DataTemplate>
+        <DataTemplate DataType="{x:Type vm:ProgressViewModel}">
+            <views:ProgressView/>
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type vm:ResultsViewModel}">
+            <views:ResultsView/>
+        </DataTemplate>
         <DataTemplate DataType="{x:Type vm:BannerViewModel}">
             <Border Margin="16,8,16,0" Padding="12,8" CornerRadius="8"
                     BorderThickness="1" BorderBrush="{DynamicResource SP.CardBorderBrush}"

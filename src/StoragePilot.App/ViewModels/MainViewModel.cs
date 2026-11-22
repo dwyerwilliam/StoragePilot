@@ -130,6 +130,22 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
+    /// <summary>False while a cleanup runs. Asks whether to stop after the current item, and never closes mid-item (18.6).</summary>
+    public bool CanClose()
+    {
+        if (!_state.IsCleanupRunning)
+        {
+            return true;
+        }
+
+        if (_dialogs.Confirm("Storage Pilot", "Cleaning is in progress. Stop after the current item?"))
+        {
+            _state.CleanupStop?.Cancel();
+        }
+
+        return false;
+    }
+
     [RelayCommand]
     private async Task NavigateHomeAsync()
     {

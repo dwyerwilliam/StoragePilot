@@ -3,9 +3,12 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Serilog;
 using StoragePilot.App.Services;
+using StoragePilot.Core.Cleanup;
 using StoragePilot.Core.Formatting;
+using StoragePilot.Core.Logging;
 using StoragePilot.Core.Model;
 using StoragePilot.Core.Platform;
+using StoragePilot.Core.Safety;
 using StoragePilot.Core.Treemap;
 
 namespace StoragePilot.App.ViewModels;
@@ -25,14 +28,24 @@ public sealed partial class ExploreViewModel : ObservableObject, INavigationAwar
     private readonly ThemeService _theme;
     private readonly FileTypeDescriptionService _descriptions;
     private readonly ILogger _log;
+    private readonly CleanupSessionFactory _sessions;
+    private readonly RecycleBin _recycleBin;
+    private readonly AuditLog _audit;
+    private readonly SettingsService _settings;
     private ScanResult? _scan;
+    private PathSafetyGuard? _manualGuard;
     private CancellationTokenSource? _searchCancellation;
 
     public ExploreViewModel(AppState state, SelectionService selection, ShellService shell, DialogService dialogs,
                             ThemeService theme, FileTypeDescriptionService descriptions, NavigationService navigation,
-                            IKnownPaths paths, ILogger log)
+                            IKnownPaths paths, ILogger log, CleanupSessionFactory sessions, RecycleBin recycleBin,
+                            AuditLog audit, SettingsService settings)
     {
         _state = state;
+        _sessions = sessions;
+        _recycleBin = recycleBin;
+        _audit = audit;
+        _settings = settings;
         _selection = selection;
         _shell = shell;
         _navigation = navigation;
@@ -277,6 +290,119 @@ public sealed partial class ExploreViewModel : ObservableObject, INavigationAwar
         RunOnSelectedPath("Properties", path => _shell.ShowProperties(path));
     }
 
+    /// <summary>Enabled when the guard allows the selected item (14.6). The reason is shown when the user tries anyway.</summary>
+    private bool CanMoveToRecycleBin => ManualVerdict(out _)?.Allowed == true;
+
+    /// <summary>Explore's manual Move to Recycle Bin (18.6). Confirms first, shows the OneDrive warning when it applies,
+    /// and writes one ManualRecycle audit record.</summary>
+    [RelayCommand(CanExecute = nameof(CanMoveToRecycleBin))]
+    private void MoveToRecycleBin()
+    {
+        EnvironmentInfo? env = _state.Environment;
+        ScanResult? scan = _scan;
+        if (env is null || scan is null || SelectedNode is not { } node || node.GetFullPath() is not { } path)
+        {
+            return;
+        }
+
+        try
+        {
+            SafetyVerdict? verdict = ManualVerdict(out string? warning);
+            if (verdict is not { Allowed: true } allowed)
+            {
+                _dialogs.ShowInfo(verdict?.Reason ?? "This item cannot be moved to the Recycle Bin.");
+                return;
+            }
+
+            long bytes = SizeOf(node);
+            string question = $"Move {path} ({SizeFormatter.Format(bytes)}) to the Recycle Bin?"
+                              + (warning is null ? string.Empty : Environment.NewLine + Environment.NewLine + warning);
+            if (!_dialogs.Confirm("Storage Pilot", question))
+            {
+                return;
+            }
+
+            DeleteOutcome outcome = _recycleBin.MoveToRecycleBin(path, allowed, _shell.MainWindowHandle);
+            _audit.Write(new AuditRecord
+            {
+                TimestampUtc = DateTime.UtcNow,
+                SessionId = Guid.NewGuid(),
+                RecordType = "ManualRecycle",
+                ProcessUser = env.ProcessUserName,
+                Elevated = env.IsElevated,
+                Path = path,
+                Bytes = bytes,
+                Outcome = outcome.Deleted ? "Succeeded" : (outcome.Reason?.ToString() ?? "Other"),
+                Reason = outcome.Detail,
+            });
+
+            if (!outcome.Deleted)
+            {
+                _dialogs.ShowInfo(outcome.Detail ?? "Windows could not move this item to the Recycle Bin.");
+                return;
+            }
+
+            scan.ApplyRemoval(node);
+            Tree.Refresh();
+            OnPropertyChanged(nameof(TreemapRoot));
+            UpdateStatus();
+        }
+        catch (Exception ex)
+        {
+            _log.Error(ex, "Move to Recycle Bin failed for {Path}", path);
+            _dialogs.ShowError("Storage Pilot hit an unexpected problem. Details are in the log file.");
+        }
+    }
+
+    /// <summary>Adds the selected path to the exclusions. The next cleanup session and the next scan respect it (18.6).</summary>
+    [RelayCommand]
+    private void ExcludeFromCleanup()
+    {
+        string? path = SelectedNode?.GetFullPath();
+        if (path is null)
+        {
+            return;
+        }
+
+        try
+        {
+            string normalized = PathUtil.Normalize(path);
+            UserSettings current = _settings.Current;
+            if (current.Exclusions.Any(existing => PathUtil.PathEquals(existing, normalized)))
+            {
+                _dialogs.ShowInfo("This item is already excluded from cleanup.");
+                return;
+            }
+
+            _settings.Save(current with { Exclusions = [.. current.Exclusions, normalized] });
+            _manualGuard = null;
+            _dialogs.ShowInfo("Storage Pilot will never clean this. Plan sizes update after the next scan.");
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or System.IO.IOException)
+        {
+            _log.Error(ex, "Could not exclude {Path} from cleanup", path);
+            _dialogs.ShowError("Storage Pilot could not save that exclusion. Details are in the log file.");
+        }
+    }
+
+    /// <summary>The guard verdict for the selected item, or null when there is no selection or environment.</summary>
+    private SafetyVerdict? ManualVerdict(out string? warning)
+    {
+        warning = null;
+        EnvironmentInfo? env = _state.Environment;
+        if (env is null || SelectedNode?.GetFullPath() is not { } path)
+        {
+            return null;
+        }
+
+        _manualGuard ??= _sessions.CreateManualGuard(env);
+        return _manualGuard.CheckManualRecycle(path, env, out warning);
+    }
+
+    private static long SizeOf(NodeRef node) => node.IsDirectory
+        ? node.Directory!.TotalAllocated
+        : node.IsFile ? node.GetFile().Allocated : 0;
+
     private void RunOnSelectedPath(string action, Action<string> work)
     {
         string? path = SelectedNode?.GetFullPath();
@@ -299,6 +425,7 @@ public sealed partial class ExploreViewModel : ObservableObject, INavigationAwar
     private void LoadScan(ScanResult scan)
     {
         _scan = scan;
+        _manualGuard = null; // a new scan gets a new guard
         _badges = FindingRootIndex.Build(_state.Findings, scan, _state.Environment, _paths, _log);
         Tree.BadgeLookup = node => _badges.BadgeFor(node.GetFullPath());
         Tree.Load(scan.Root);
@@ -314,6 +441,7 @@ public sealed partial class ExploreViewModel : ObservableObject, INavigationAwar
     private void OnSelectionChanged()
     {
         OnPropertyChanged(nameof(SelectedNode));
+        MoveToRecycleBinCommand.NotifyCanExecuteChanged();
         TreeRowViewModel? row = SelectedNode is { } node ? Tree.RevealNode(node) : null;
         SelectedRow = row;
         UpdateStatus();

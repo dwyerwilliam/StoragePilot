@@ -1,9 +1,9 @@
 using StoragePilot.Core.Platform;
+using StoragePilot.Core.Safety;
 
 namespace StoragePilot.Core.Rules;
 
-/// <summary>Checks a rule catalog before it is used (§12.4). Checks 1-8 are implemented in Phase 6;
-/// check 9 (deny list) is added in Phase 7. Returns every error, not only the first.</summary>
+/// <summary>Checks a rule catalog before it is used (§12.4). Checks 1-9 are implemented. Returns every error, not only the first.</summary>
 public static class RuleCatalogValidator
 {
     private static readonly HashSet<string> KnownTokens = new(StringComparer.Ordinal)
@@ -12,7 +12,7 @@ public static class RuleCatalogValidator
         "{UserProfile}", "{LocalAppData}", "{RoamingAppData}", "{Downloads}", "{Temp}", "{OneDrive}",
     };
 
-    /// <summary>Validates the document. <paramref name="paths"/> is unused until Phase 7 (deny list check).</summary>
+    /// <summary>Validates the document. <paramref name="paths"/> resolves the targets for the deny list check (check 9).</summary>
     public static IReadOnlyList<string> Validate(RuleCatalogDocument document, IKnownPaths paths)
     {
         ArgumentNullException.ThrowIfNull(document);
@@ -89,9 +89,51 @@ public static class RuleCatalogValidator
 
             // Check 8: required parameters exist and parse.
             CheckParameters(rule, errors);
+
+            // Check 9: file-deleting rules must not point into a protected location.
+            if (DeletesFiles(rule.Action.Type))
+            {
+                CheckDenyList(rule, paths, errors);
+            }
         }
 
         return errors;
+    }
+
+    /// <summary>The action types that delete files, so their targets must pass the deny list (check 9).</summary>
+    private static bool DeletesFiles(ActionType type) =>
+        type is ActionType.DeleteMatchingFiles or ActionType.DeleteItems or ActionType.RecycleItems or ActionType.WindowsUpdateCache;
+
+    /// <summary>Check 9 (§12.4): each target, resolved with a dummy profile, must pass DenyList.IsRootAllowed.
+    /// Wildcards are replaced with 'x' first. A target that does not resolve is already reported by check 5.</summary>
+    private static void CheckDenyList(RuleDefinition rule, IKnownPaths paths, List<string> errors)
+    {
+        var dummy = new UserProfileInfo("S-1-5-21-0-0-0-1000", "__validator__", Path.Join(paths.UsersRoot, "__validator__"),
+                                        IsInteractiveUser: false, IsProcessUser: false);
+        var denyList = new DenyList(paths, [dummy.ProfilePath], []);
+        var resolver = new PathTokenResolver(paths, []);
+
+        foreach (TargetDefinition target in rule.Targets)
+        {
+            string template = target.Path.Replace('*', 'x').Replace('?', 'x');
+            IReadOnlyList<string> resolved;
+            try
+            {
+                resolved = resolver.Resolve(template, dummy);
+            }
+            catch (RuleCatalogException)
+            {
+                continue;
+            }
+
+            foreach (string path in resolved)
+            {
+                if (!denyList.IsRootAllowed(path))
+                {
+                    errors.Add($"{rule.Id}: target '{target.Path}' resolves to protected location '{path}'");
+                }
+            }
+        }
     }
 
     /// <summary>Id must be prefix.name, prefix is user, machine or info, name is [a-z0-9-]+ (checked by a character loop).</summary>

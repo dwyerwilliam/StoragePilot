@@ -58,6 +58,9 @@ public sealed partial class TreeGridViewModel : ObservableObject
         Sort(column, descending);
     }
 
+    /// <summary>Reloads the rows after the data changed (for example after a recycle), keeping the expanded rows (18.6).</summary>
+    public void Refresh() => Rebuild();
+
     public void Sort(TreeSortColumn column, bool descending)
     {
         _sortColumn = column;

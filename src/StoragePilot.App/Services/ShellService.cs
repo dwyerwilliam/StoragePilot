@@ -60,6 +60,17 @@ public sealed class ShellService
         }
     }
 
+    /// <summary>The main window handle, read on the UI thread. IntPtr.Zero when there is no window.</summary>
+    public IntPtr MainWindowHandle => Application.Current?.MainWindow is { } window
+        ? new WindowInteropHelper(window).Handle
+        : IntPtr.Zero;
+
+    /// <summary>Opens an https link in the default browser. Used only for the helpdesk link (SCR-06).</summary>
+    public void OpenUrl(string url)
+    {
+        Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+    }
+
     /// <summary>Shows the Windows Properties dialog for a file or folder.</summary>
     public void ShowProperties(string path)
     {

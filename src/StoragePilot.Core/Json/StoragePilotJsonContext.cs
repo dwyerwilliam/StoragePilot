@@ -11,6 +11,9 @@ namespace StoragePilot.Core.Json;
     WriteIndented = true,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(Rules.RuleCatalogDocument))]          // Phase 6
+[JsonSerializable(typeof(Cleanup.CleanupPlan))]                 // added in Phase 7
+[JsonSerializable(typeof(Logging.AuditRecord))]                 // added in Phase 7
+[JsonSerializable(typeof(Logging.SessionSummaryRecord))]        // added in Phase 7
 internal sealed partial class StoragePilotJsonContext : JsonSerializerContext
 {
 }
