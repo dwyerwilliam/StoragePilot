@@ -2147,6 +2147,7 @@ public sealed class TargetExpander
     public IReadOnlyList<DirectoryNode> ExpandInScan(string resolvedPath, ScanResult scan) { … }
 }
 ```
+- **Fail safe on links.** Decide "is this a reparse point?" from the `FILE_ATTRIBUTE_REPARSE_POINT` attribute, not from the tag. If the attributes cannot be read, treat the item as a reparse point (do not enter it, do not return it). A tag of 0 or an unreadable tag never makes an item traversable (§7.4).
 - Live mode enumerates candidate subdirectories with `Directory.EnumerateDirectories(current, "*", new EnumerationOptions { RecurseSubdirectories = false, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint })` and filters with `FileSystemName.MatchesSimpleExpression(segment, name, ignoreCase: true)`.
 - **DO NOT** use `Regex` for globbing. **DO NOT** use `FileSystemName.MatchesWin32Expression` (it has legacy DOS quirks).
 - File-name patterns in filters (§12.2 `include` / `exclude`) also use `FileSystemName.MatchesSimpleExpression`.
@@ -2281,6 +2282,7 @@ Always deserialize with `JsonSerializer.Deserialize(json, StoragePilotJsonContex
 ### 12.3 `RuleCatalogLoader`
 1. Read the embedded resource `StoragePilot.Core.Rules.rules.json` with `typeof(RuleCatalogLoader).Assembly.GetManifestResourceStream(...)`. If it is null, throw `InvalidOperationException`; this is a packaging bug.
 2. Deserialize to `RuleCatalogDocument`. Throw if `SchemaVersion != 1`.
+   **Defaults for omitted members.** With source generation, `System.Text.Json` sets every omitted `init` property to `default(T)`, which **overwrites** the record initializers in §12.2 (`Recurse` would become `false`, `Include` and the lists `null`). So before deserializing, parse the text into a `JsonNode` tree and add each omitted member with its §12.2 default: rule → `requiresSignals: []`, `targets: []`, `preconditions: {}`; target → `include: ["*"]`, `exclude: []`, `excludeFolders: []`, `recurse: true`; action → `parameters: {}`; preconditions → `processesNotRunning: []`. Members whose default is the type's default (`false`, `0`, the first enum value, `null`) need nothing. Never change `rules.json` to work around this. Test `RuleCatalog_OmittedMembersGetSpecDefaults`: a minimal rule JSON that omits all of these loads with `Recurse == true`, `Include == ["*"]` and empty, non-null lists.
 3. Validate with `RuleCatalogValidator` (§12.4). Any error throws `RuleCatalogException` listing *all* errors. The app shows a fatal error dialog and logs it: a broken catalog is a release blocker, never a runtime condition to work around.
 4. Return `RuleCatalog` (an immutable list plus a `Dictionary<string, RuleDefinition>` by id, `OrdinalIgnoreCase`).
 
@@ -2409,7 +2411,7 @@ public sealed class RuleEvaluator
 {
     public RuleEvaluator(RuleCatalog catalog, IKnownPaths paths, PolicySettings policy,
                          PreconditionChecker preconditions, IConfigMgrCacheClient configMgr,
-                         RecycleBin recycleBin, Serilog.ILogger log) { … }
+                         RecycleBin recycleBin, IProfileRemover profileRemover, Serilog.ILogger log) { … }   // profileRemover: machine.stale-profiles estimator (§13.4)
 
     public Task<IReadOnlyList<Finding>> EvaluateAsync(ScanResult scan, EnvironmentInfo env,
         EvaluationOptions options, CancellationToken cancellationToken) { … }
