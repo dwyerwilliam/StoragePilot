@@ -243,7 +243,7 @@ Each section header shows the section total. If any finding in a section needs a
 - **What is this?**, **Why it's safe**, and **What happens if I clean it?** (text from the rule).
 - **Owned by:** e.g. "Configuration Manager client (IT-managed)", when relevant.
 - **How it's cleaned:** e.g. "Deleted permanently", "Moved to Recycle Bin", "Removed through the Configuration Manager client", "Windows Disk Cleanup (Previous Windows installations)".
-- **Items list** (virtualized): path, size on disk, modified date. For `Review` findings with item-level selection (Downloads, large files, old OSTs, stale profiles, setup leftovers), each item has its own checkbox and the finding total updates live.
+- **Items list** (virtualized): path, size on disk, modified date. For findings with item-level selection (Downloads, large files, old OSTs, developer caches, stale profiles, setup leftovers), each item has its own checkbox and the finding total updates live. Ticking the finding's main checkbox selects every item; unticking items in the list keeps them, and the main checkbox then shows as partly checked with "{selected} of {total}" for size and count, and the page's Selected total re-sums only the ticked items. One click on a partly checked main checkbox selects every item again; the next click clears them all. Nothing is preselected.
 - Buttons: **Show in Explore** (opens Explore zoomed to the folder of the item selected in the list, or of the first item, with that folder or file selected) and **Open folder** (opens File Explorer at that location).
 
 ### SCR-04 Confirm (modal dialog)
