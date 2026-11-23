@@ -45,8 +45,36 @@ public sealed class ProfileRemover : IProfileRemover
         return candidates;
     }
 
-    /// <summary>Arrives in Phase 8 with the elevated cleanup executor.</summary>
-    public void Remove(string sid) => throw new NotSupportedException("Arrives in Phase 8.");
+    /// <summary>Deletes the profile through Win32_UserProfile.Delete (15.6.9). The SID is checked first, so it cannot inject WMI query text.</summary>
+    public void Remove(string sid)
+    {
+        if (!IsWellFormedSid(sid))
+        {
+            throw new ArgumentException("The profile SID is malformed.", nameof(sid));
+        }
+
+        using var profile = new ManagementObject($"root\\cimv2:Win32_UserProfile.SID='{sid}'");
+        profile.Delete();
+    }
+
+    /// <summary>A SID starts with S-1- and contains only digits and hyphens (15.6.9).</summary>
+    internal static bool IsWellFormedSid(string? sid)
+    {
+        if (string.IsNullOrEmpty(sid) || !sid.StartsWith("S-1-", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        foreach (char c in sid)
+        {
+            if (!(char.IsAsciiDigit(c) || c == '-'))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     private RemovableProfile? ToCandidate(ManagementObject profile, IReadOnlySet<string> protectedSids,
                                           string interactiveSid, string processSid, DateTime cutoffUtc)

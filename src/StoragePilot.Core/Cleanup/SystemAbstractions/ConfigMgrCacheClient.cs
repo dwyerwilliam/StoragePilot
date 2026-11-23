@@ -23,8 +23,43 @@ public sealed class ConfigMgrCacheClient : IConfigMgrCacheClient
 
     public IReadOnlyList<ConfigMgrCacheElement> GetElements() => RunOnSta(GetElementsCore);
 
-    /// <summary>Arrives in Phase 8 with the elevated cleanup executor.</summary>
-    public void DeleteElement(string cacheElementId) => throw new NotSupportedException("Arrives in Phase 8.");
+    /// <summary>Deletes one element through the client API (15.6.3). Never a folder inside ccmcache, and never the force flag.</summary>
+    public void DeleteElement(string cacheElementId)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(cacheElementId);
+        RunOnSta(() =>
+        {
+            DeleteElementCore(cacheElementId);
+            return 0;
+        });
+    }
+
+    private static void DeleteElementCore(string cacheElementId)
+    {
+        Type? type = Type.GetTypeFromProgID(ProgId)
+            ?? throw new InvalidOperationException("The ConfigMgr client isn't installed.");
+
+        dynamic? manager = null;
+        dynamic? cacheInfo = null;
+        try
+        {
+            manager = Activator.CreateInstance(type);
+            cacheInfo = manager!.GetCacheInfo();
+            cacheInfo!.DeleteCacheElement(cacheElementId);
+        }
+        finally
+        {
+            if (cacheInfo is not null)
+            {
+                Marshal.FinalReleaseComObject((object)cacheInfo);
+            }
+
+            if (manager is not null)
+            {
+                Marshal.FinalReleaseComObject((object)manager);
+            }
+        }
+    }
 
     private IReadOnlyList<ConfigMgrCacheElement> GetElementsCore()
     {

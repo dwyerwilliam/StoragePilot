@@ -40,6 +40,9 @@ public static class ServiceRegistration
         services.AddSingleton<PreconditionChecker>();
         services.AddSingleton<IConfigMgrCacheClient, ConfigMgrCacheClient>();
         services.AddSingleton<IProfileRemover, ProfileRemover>();
+        services.AddSingleton<ISystemToolRunner, SystemToolRunner>();
+        services.AddSingleton<IServiceControl, ServiceControl>();
+        services.AddSingleton<IRegistryWriter, RegistryWriter>();
         services.AddSingleton(sp => new RecycleBin(dryRun: false, sp.GetRequiredService<ILogger>()));
         services.AddSingleton<RuleEvaluator>();
 
@@ -49,8 +52,19 @@ public static class ServiceRegistration
         services.AddSingleton<ICleanupExecutor, RecycleItemsExecutor>();
         services.AddSingleton<ICleanupExecutor, EmptyRecycleBinExecutor>();
         services.AddSingleton<ICleanupExecutor, OneDriveFreeUpSpaceExecutor>();
+        services.AddSingleton<ICleanupExecutor, ConfigMgrCacheExecutor>();
+        services.AddSingleton<ICleanupExecutor, WindowsUpdateCacheExecutor>();
+        services.AddSingleton<ICleanupExecutor, DeliveryOptimizationExecutor>();
+        services.AddSingleton<ICleanupExecutor, DiskCleanupHandlerExecutor>();
+        services.AddSingleton<ICleanupExecutor, DismComponentCleanupExecutor>();
+        services.AddSingleton<ICleanupExecutor, RemoveUserProfilesExecutor>();
         services.AddSingleton<ExecutorRegistry>();
-        services.AddSingleton(sp => new AuditLog(AppPaths.UserAudit, null, sp.GetRequiredService<ILogger>()));
+        services.AddSingleton(sp =>
+        {
+            PolicySettings policy = sp.GetRequiredService<PolicySettings>();
+            string? machineAudit = policy.MachineAuditEnabled ? AppPaths.MachineAudit : null;
+            return new AuditLog(AppPaths.UserAudit, machineAudit, sp.GetRequiredService<ILogger>());
+        });
         services.AddSingleton<CleanupSessionFactory>();
 
         services.AddSingleton<MainViewModel>();

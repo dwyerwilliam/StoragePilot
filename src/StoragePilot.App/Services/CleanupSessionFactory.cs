@@ -5,6 +5,7 @@ using StoragePilot.Core.Platform;
 using StoragePilot.Core.Policy;
 using StoragePilot.Core.Rules;
 using StoragePilot.Core.Safety;
+using StoragePilot.Core.Worker;
 
 namespace StoragePilot.App.Services;
 
@@ -69,8 +70,11 @@ public sealed class CleanupSessionFactory
             .Select(rule => RuleOverrides.Apply(rule, settings.MinAgeOverrides, settings.LargeFileThresholdBytes))
             .ToList());
 
-        // Phase 7: machine actions never run; Phase 8 replaces this with the in-process or worker host.
-        var runner = new CleanupRunner(_executors, effective, new PendingMachineActionHost(), _preconditions, _audit, _log);
+        // Phase 8: an elevated session runs machine actions in this process; otherwise they go to the elevated worker (16.1).
+        IMachineActionHost machineHost = env.IsElevated
+            ? new InProcessMachineActionHost(_log)
+            : new WorkerClient(AppPaths.Work, _log);
+        var runner = new CleanupRunner(_executors, effective, machineHost, _preconditions, _audit, _log);
         return new CleanupSession(runner, context);
     }
 

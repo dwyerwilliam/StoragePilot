@@ -14,6 +14,7 @@ namespace StoragePilot.Core.Json;
 [JsonSerializable(typeof(Cleanup.CleanupPlan))]                 // added in Phase 7
 [JsonSerializable(typeof(Logging.AuditRecord))]                 // added in Phase 7
 [JsonSerializable(typeof(Logging.SessionSummaryRecord))]        // added in Phase 7
+[JsonSerializable(typeof(Worker.WorkerMessage))]                // added in Phase 8
 internal sealed partial class StoragePilotJsonContext : JsonSerializerContext
 {
 }

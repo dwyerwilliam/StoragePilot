@@ -261,7 +261,6 @@ StoragePilot/
 │  │  │  ├─ ExecutorRegistry.cs
 │  │  │  ├─ IMachineActionHost.cs
 │  │  │  ├─ InProcessMachineActionHost.cs
-│  │  │  ├─ PendingMachineActionHost.cs   (Phase 7 only; Phase 8 deletes it)
 │  │  │  ├─ CleanupRunner.cs
 │  │  │  ├─ CleanupMutex.cs
 │  │  │  ├─ FileDeleter.cs             (also DeleteOutcome; ONLY place for File.Delete / Directory.Delete)
@@ -400,6 +399,7 @@ StoragePilot/
    │  ├─ Rules/…Tests.cs
    │  ├─ Safety/…Tests.cs
    │  ├─ Cleanup/…Tests.cs
+   │  ├─ Worker/…Tests.cs
    │  └─ Formatting/…Tests.cs
    └─ manual/
       ├─ Seed-TestData.ps1
@@ -3638,11 +3638,11 @@ Executor: `public DiskCleanupHandlerExecutor(IRegistryWriter registry, ISystemTo
    - Set it on each requested handler that exists. If one is missing on this build, log a Warning and skip it.
    - None set ⇒ `NothingToDo`.
    - Measure free space, then run `Path.Join(Environment.SystemDirectory, "cleanmgr.exe")` with `["/sagerun:7391"]` and a timeout of 120 min. Measure free space again.
-   - `BytesFreed` = delta, clamped ≥ 0.
+   - `BytesFreed` = delta, clamped ≥ 0. A non-zero exit code or a timeout ⇒ `Failed`, message `"Windows Disk Cleanup couldn't finish."`
 4. `finally`: clear `StateFlags7391` on all handlers.
 
 #### 15.6.7 `DismComponentCleanupExecutor` (`DismComponentCleanup`)
-`public DismComponentCleanupExecutor(ISystemToolRunner tools, Serilog.ILogger log)`. Not elevated ⇒ `NotRun`. Run `Path.Join(Environment.SystemDirectory, "Dism.exe")` with `["/Online", "/Cleanup-Image", "/StartComponentCleanup", "/NoRestart"]` and `Timeout.InfiniteTimeSpan`. The stop token is **not** passed to the process wait, because DISM must not be interrupted. Exit code 0 or 3010 ⇒ `Succeeded` (3010 adds the message `"Restart your PC to finish."`). `BytesFreed` = free-space delta. **DO NOT** add `/ResetBase`, `/SPSuperseded` or `/RestoreHealth`.
+`public DismComponentCleanupExecutor(ISystemToolRunner tools, Serilog.ILogger log)`. Not elevated ⇒ `NotRun`. Run `Path.Join(Environment.SystemDirectory, "Dism.exe")` with `["/Online", "/Cleanup-Image", "/StartComponentCleanup", "/NoRestart"]` and `Timeout.InfiniteTimeSpan`. The stop token is **not** passed to the process wait, because DISM must not be interrupted. Exit code 0 or 3010 ⇒ `Succeeded` (3010 adds the message `"Restart your PC to finish."`). Any other exit code ⇒ `Failed`, message `"Windows couldn't finish the component store cleanup."` `BytesFreed` = free-space delta. **DO NOT** add `/ResetBase`, `/SPSuperseded` or `/RestoreHealth`.
 
 #### 15.6.8 `OneDriveFreeUpSpaceExecutor` (`OneDriveFreeUpSpace`)
 1. `env.IsOverTheShoulder` ⇒ `NotRun` (precondition `RequiresInteractiveUserProcess`).

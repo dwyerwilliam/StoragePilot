@@ -110,7 +110,7 @@ public static class Program
             new DeleteMatchingFilesExecutor(log), new DeleteItemsExecutor(log), new RecycleItemsExecutor(log),
             new EmptyRecycleBinExecutor(log), new OneDriveFreeUpSpaceExecutor(log),
         ]);
-        var runner = new CleanupRunner(executors, catalog, new PendingMachineActionHost(), preconditions,
+        var runner = new CleanupRunner(executors, catalog, new InProcessMachineActionHost(log), preconditions,
                                        new AuditLog(Path.Join(snapshotFolder, "audit"), null, log), log);
         CleanupSessionResult session = await runner.RunAsync(plan, context, new Progress<ActionProgress>(_ => { }), CancellationToken.None);
 

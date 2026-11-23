@@ -32,7 +32,7 @@ public static class FsTestHelpers
         new("S-1-5-21-1-1-1-1000", "dana", sandbox.PathOf("Users\\dana"), IsInteractiveUser: true, IsProcessUser: true);
 
     /// <summary>An environment that is not elevated and not over the shoulder, with one profile.</summary>
-    public static EnvironmentInfo MakeEnvironment(UserProfileInfo profile) =>
+    public static EnvironmentInfo MakeEnvironment(UserProfileInfo profile, bool elevated = false) =>
         new()
         {
             OsBuild = 26100,
@@ -40,7 +40,7 @@ public static class FsTestHelpers
             OsDisplayVersion = "24H2",
             OsEdition = "Pro",
             ComputerName = "TESTPC",
-            IsElevated = false,
+            IsElevated = elevated,
             ProcessUserName = "TESTPC\\dana",
             ProcessUserSid = profile.Sid,
             InteractiveUser = new InteractiveUser("", profile.AccountName, profile.Sid, profile.ProfilePath),
@@ -51,13 +51,13 @@ public static class FsTestHelpers
         };
 
     /// <summary>A full execution context. Recycle Bin is always dry run (15.3).</summary>
-    public static CleanupExecutionContext CreateContext(TestSandbox sandbox, UserProfileInfo profile, bool dryRun = false)
+    public static CleanupExecutionContext CreateContext(TestSandbox sandbox, UserProfileInfo profile, bool dryRun = false, bool elevated = false)
     {
         var paths = new SandboxKnownPaths(sandbox);
         PathSafetyGuard guard = CreateGuard(sandbox, profiles: [profile.ProfilePath]);
         return new CleanupExecutionContext
         {
-            Environment = MakeEnvironment(profile),
+            Environment = MakeEnvironment(profile, elevated),
             Paths = paths,
             Policy = new PolicySettings(),
             Tokens = new PathTokenResolver(paths, []),
@@ -90,6 +90,27 @@ public static class FsTestHelpers
             {
                 Type = type,
                 ItemSelection = type is ActionType.DeleteItems or ActionType.RecycleItems ? ItemSelection.PerItem : ItemSelection.Bulk,
+            },
+        };
+
+    /// <summary>A machine rule with the given action parameters. Targets are given as-is, for example "{WinDir}\ccmcache".</summary>
+    public static RuleDefinition MachineRule(string id, ActionType type, Dictionary<string, string>? parameters = null, params TargetDefinition[] targets) =>
+        new()
+        {
+            Id = id,
+            Title = "Test machine rule",
+            Summary = "Test rule.",
+            Description = "Test rule.",
+            WhySafe = "Test rule.",
+            Consequence = "Test rule.",
+            Safety = SafetyLevel.Safe,
+            Scope = RuleScope.Machine,
+            Category = Category.CachesTemp,
+            Targets = targets,
+            Action = new ActionDefinition
+            {
+                Type = type,
+                Parameters = parameters ?? new Dictionary<string, string>(),
             },
         };
 

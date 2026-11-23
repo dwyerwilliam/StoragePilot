@@ -17,6 +17,14 @@ public static class Program
         }
 
         AppPaths.EnsureUserFolders();
+        AppPaths.CleanOldWorkFiles();                     // added in Phase 8
+
+        if (args.Length > 0 && args[0] == StoragePilot.Core.Worker.WorkerProtocol.Argument)   // added in Phase 8
+        {
+            // The elevated helper: no WPF object exists yet, and no window is shown (16.5).
+            return StoragePilot.Core.Worker.WorkerHost.Run(args);
+        }
+
         AppLogging.ConfigureForUi();   // §20.2
         // Required: Serilog creates the log file only on the first event.
         Log.Information("Storage Pilot {Version} started on Windows build {Build}",

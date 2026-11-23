@@ -92,3 +92,77 @@ public sealed class FakeMachineActionHost : IMachineActionHost
         return Task.FromResult(results);
     }
 }
+
+/// <summary>Scripted services. Stop and Start only change this fake's state; no service is touched.</summary>
+public sealed class FakeServiceControl : IServiceControl
+{
+    public Dictionary<string, ServiceState> States { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public List<string> StopCalls { get; } = new();
+    public List<string> StartCalls { get; } = new();
+    public bool StopSucceeds { get; set; } = true;
+    public bool StartSucceeds { get; set; } = true;
+
+    public ServiceState GetState(string serviceName) => States.GetValueOrDefault(serviceName, ServiceState.NotFound);
+
+    public bool Stop(string serviceName, TimeSpan timeout)
+    {
+        StopCalls.Add(serviceName);
+        if (StopSucceeds)
+        {
+            States[serviceName] = ServiceState.Stopped;
+        }
+
+        return StopSucceeds;
+    }
+
+    public bool Start(string serviceName, TimeSpan timeout)
+    {
+        StartCalls.Add(serviceName);
+        if (StartSucceeds)
+        {
+            States[serviceName] = ServiceState.Running;
+        }
+
+        return StartSucceeds;
+    }
+}
+
+/// <summary>Records tool runs and returns a scripted result. It never starts a process.</summary>
+public sealed class FakeSystemToolRunner : ISystemToolRunner
+{
+    public List<string> Executables { get; } = new();
+    public List<IReadOnlyList<string>> ArgumentLists { get; } = new();
+    public int ExitCode { get; set; }
+    public bool TimedOut { get; set; }
+    public Exception? ThrowOnRun { get; set; }
+
+    public Task<ToolResult> RunAsync(string executablePath, IReadOnlyList<string> arguments, TimeSpan timeout, CancellationToken ct)
+    {
+        Executables.Add(executablePath);
+        ArgumentLists.Add(arguments);
+        if (ThrowOnRun is { } exception)
+        {
+            throw exception;
+        }
+
+        return Task.FromResult(new ToolResult(ExitCode, TimedOut, string.Empty, string.Empty));
+    }
+}
+
+/// <summary>Scripted Disk Cleanup handler flags. Nothing is written to the registry.</summary>
+public sealed class FakeRegistryWriter : IRegistryWriter
+{
+    public List<string> Handlers { get; } = new();
+    public HashSet<string> Flagged { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public List<string> EverFlagged { get; } = new();
+
+    public IReadOnlyList<string> GetVolumeCacheHandlerNames() => Handlers;
+
+    public void SetStateFlag(string handlerName)
+    {
+        Flagged.Add(handlerName);
+        EverFlagged.Add(handlerName);
+    }
+
+    public void ClearStateFlag(string handlerName) => Flagged.Remove(handlerName);
+}

@@ -100,21 +100,30 @@ public sealed class CleanupRunner
             results[userActions[i].Index] = userResults[i];
         }
 
-        // Step 6: machine actions always go to the host in Phase 7 (even when elevated).
+        // Step 6: elevated sessions run machine actions in this process. Otherwise they go to the machine host (the worker).
+        bool workerUsed = false;
+        IReadOnlyList<CleanupAction> machineList = machineActions.Select(entry => entry.Action).ToList();
         if (machineActions.Count > 0)
         {
-            IReadOnlyList<CleanupAction> machineList = machineActions.Select(entry => entry.Action).ToList();
             IReadOnlyList<ActionResult> machineResults;
-            try
+            if (context.Environment.IsElevated)
             {
-                machineResults = await _machineHost.RunAsync(machineList, plan, progress, stopAfterCurrentItem);
+                machineResults = await ExecuteDirectAsync(machineList, context, progress, stopAfterCurrentItem);
             }
-            catch (Exception ex)
+            else
             {
-                _log.Error(ex, "The machine action host failed.");
-                machineResults = machineList
-                    .Select(action => Simple(action.RuleId, ActionOutcome.Failed, "Machine cleanup could not run."))
-                    .ToList();
+                workerUsed = true;
+                try
+                {
+                    machineResults = await _machineHost.RunAsync(machineList, plan, progress, stopAfterCurrentItem);
+                }
+                catch (Exception ex)
+                {
+                    _log.Error(ex, "The machine action host failed.");
+                    machineResults = machineList
+                        .Select(action => Simple(action.RuleId, ActionOutcome.Failed, "Machine cleanup could not run."))
+                        .ToList();
+                }
             }
 
             for (int i = 0; i < machineActions.Count; i++)
@@ -138,7 +147,23 @@ public sealed class CleanupRunner
             Results = finalResults,
         };
 
-        WriteAudit(session, plan, context);
+        // Audit (15.2): the whole plan goes to the user audit folder. An elevated session also writes its machine actions to the
+        // machine audit folder, as a session of their own.
+        WriteAudit(session, plan.Actions, context.Environment, machine: false, workerUsed);
+        if (context.Environment.IsElevated && machineActions.Count > 0)
+        {
+            var machineSession = new CleanupSessionResult
+            {
+                SessionId = session.SessionId,
+                StartedUtc = session.StartedUtc,
+                FinishedUtc = session.FinishedUtc,
+                FreeBytesBefore = session.FreeBytesBefore,
+                FreeBytesAfter = session.FreeBytesAfter,
+                Results = machineActions.Select(entry => finalResults[entry.Index]).ToList(),
+            };
+            WriteAudit(machineSession, machineList, context.Environment, machine: true, workerUsed: false);
+        }
+
         return session;
     }
 
@@ -251,17 +276,18 @@ public sealed class CleanupRunner
     }
 
     /// <summary>Writes one Action record per result, Item records for removed and skipped items of PerItem rules, and one
-    /// session summary (20.3). A failed write is logged; it does not change the results.</summary>
-    private void WriteAudit(CleanupSessionResult session, CleanupPlan plan, CleanupExecutionContext context)
+    /// session summary (20.3). session.Results[i] belongs to actions[i]. machine selects the machine audit folder. A failed
+    /// write is logged; it does not change the results.</summary>
+    internal void WriteAudit(CleanupSessionResult session, IReadOnlyList<CleanupAction> actions, EnvironmentInfo env,
+                             bool machine, bool workerUsed)
     {
-        EnvironmentInfo env = context.Environment;
         string? targetUser = env.TargetUserProfile?.AccountName;
         try
         {
             for (int i = 0; i < session.Results.Count; i++)
             {
                 ActionResult result = session.Results[i];
-                CleanupAction action = plan.Actions[i];
+                CleanupAction action = actions[i];
                 bool perItem = _catalog.Find(action.RuleId)?.Action.ItemSelection == ItemSelection.PerItem;
 
                 _audit.Write(new AuditRecord
@@ -277,7 +303,7 @@ public sealed class CleanupRunner
                     Bytes = result.BytesFreed,
                     Outcome = result.Outcome.ToString(),
                     Reason = result.Message,
-                });
+                }, machine);
 
                 foreach (ApprovedItem done in result.DoneItems)
                 {
@@ -294,7 +320,7 @@ public sealed class CleanupRunner
                         Path = done.Path,
                         Bytes = done.Bytes,
                         Outcome = "Succeeded",
-                    });
+                    }, machine);
                 }
 
                 if (!perItem)
@@ -317,7 +343,7 @@ public sealed class CleanupRunner
                         Path = skipped.Path,
                         Outcome = "Skipped",
                         Reason = skipped.Reason.ToString(),
-                    });
+                    }, machine);
                 }
             }
 
@@ -330,11 +356,11 @@ public sealed class CleanupRunner
                 ProcessUser = env.ProcessUserName,
                 TargetUser = targetUser,
                 Elevated = env.IsElevated,
-                WorkerUsed = false,
+                WorkerUsed = workerUsed,
                 FreeBytesBefore = session.FreeBytesBefore,
                 FreeBytesAfter = session.FreeBytesAfter,
                 Results = session.Results,
-            });
+            }, machine);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
