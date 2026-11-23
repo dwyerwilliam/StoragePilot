@@ -207,6 +207,7 @@ StoragePilot/
 │  │  │  ├─ ScanOptions.cs
 │  │  │  ├─ ScanProgress.cs
 │  │  │  ├─ ScanCounters.cs
+│  │  │  ├─ NamePool.cs                (Phase 10: one string per distinct name, §8.3)
 │  │  │  ├─ TraversalPolicy.cs
 │  │  │  ├─ Scanner.cs
 │  │  │  ├─ TreeSorter.cs
@@ -1353,7 +1354,9 @@ internal static class DirectoryEnumerator
     /// <param name="path">Normalized Win32 path, e.g. "C:\Users". NOT prefixed.</param>
     /// <param name="buffer">Reusable buffer of exactly BufferSize bytes, one per thread.</param>
     /// <param name="results">Cleared, then filled with entries (never "." or "..").</param>
-    public static EnumStatus Enumerate(string path, byte[] buffer, List<RawEntry> results, out int win32Error)
+    /// <param name="names">Phase 10: the scan's NamePool (§8.3), so equal names share one string. Null = a new string per entry.</param>
+    public static EnumStatus Enumerate(string path, byte[] buffer, List<RawEntry> results, out int win32Error,
+                                       Scanning.NamePool? names = null)
     {
         results.Clear();
         using SafeFileHandle handle = NativeMethods.CreateFileW(
@@ -1385,11 +1388,11 @@ internal static class DirectoryEnumerator
                 return MapError(win32Error);
             }
 
-            ParseBuffer(buffer, results);
+            ParseBuffer(buffer, results, names);
         }
     }
 
-    private static void ParseBuffer(byte[] buffer, List<RawEntry> results)
+    private static void ParseBuffer(byte[] buffer, List<RawEntry> results, Scanning.NamePool? names)
     {
         ReadOnlySpan<byte> all = buffer;
         int offset = 0;
@@ -1405,7 +1408,8 @@ internal static class DirectoryEnumerator
             int nameBytes = (int)BinaryPrimitives.ReadUInt32LittleEndian(e.Slice(60));
             uint eaSize = BinaryPrimitives.ReadUInt32LittleEndian(e.Slice(64));
             long fileId = BinaryPrimitives.ReadInt64LittleEndian(e.Slice(96));
-            string name = new string(MemoryMarshal.Cast<byte, char>(e.Slice(104, nameBytes)));
+            ReadOnlySpan<char> chars = MemoryMarshal.Cast<byte, char>(e.Slice(104, nameBytes));
+            string name = names is null ? new string(chars) : names.Get(chars);
 
             if (name != "." && name != "..")
             {
@@ -1565,6 +1569,7 @@ public sealed class Scanner
         var channel = Channel.CreateUnbounded<DirectoryNode>(
             new UnboundedChannelOptions { SingleReader = false, SingleWriter = false });
         channel.Writer.TryWrite(root);
+        var names = new NamePool();   // Phase 10: one per scan, shared by the workers, dropped after the scan
 
         using var progressCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         Task progressTask = ReportProgressLoopAsync(counters, volumeBefore.UsedBytes, stopwatch, progress, progressCts.Token);
@@ -1572,7 +1577,7 @@ public sealed class Scanner
         var workers = new Task[options.WorkerCount];
         for (int i = 0; i < workers.Length; i++)
         {
-            workers[i] = Task.Run(() => WorkerLoopAsync(channel, counters, extensions, cancellationToken), cancellationToken);
+            workers[i] = Task.Run(() => WorkerLoopAsync(channel, counters, extensions, names, cancellationToken), cancellationToken);
         }
 
         try
@@ -1592,7 +1597,7 @@ public sealed class Scanner
     }
 
     private async Task WorkerLoopAsync(Channel<DirectoryNode> channel, ScanCounters counters,
-                                       ExtensionTable extensions, CancellationToken cancellationToken)
+                                       ExtensionTable extensions, NamePool names, CancellationToken cancellationToken)
     {
         byte[] buffer = new byte[DirectoryEnumerator.BufferSize];   // one per worker, reused
         var entries = new List<RawEntry>(512);
@@ -1602,7 +1607,7 @@ public sealed class Scanner
         {
             try
             {
-                ProcessDirectory(dir, buffer, entries, files, channel.Writer, counters, extensions);
+                ProcessDirectory(dir, buffer, entries, files, channel.Writer, counters, extensions, names);
             }
             catch (Exception ex) // boundary: one bad directory must never stop the scan (G-20: logged)
             {
@@ -1623,9 +1628,52 @@ public sealed class Scanner
 }
 ```
 
+**`Scanning/NamePool.cs` (Phase 10, NFR-02).** Many names repeat across a drive (`index.js`, `LICENSE`, manifest files), and a separate string per entry cost about 88 MB of 379 MB on a 2.0 million-file drive. Sharing one instance per distinct name took the Release app's peak working set from 624–627 MB to 540–552 MB in a prototype, with the same scan and treemap times.
+```csharp
+namespace StoragePilot.Core.Scanning;
+
+/// <summary>
+/// One string instance per distinct file or folder name during a scan (many names repeat: index.js, LICENSE, ...).
+/// Thread-safe: 64 shards, each a HashSet locked on its own. Created per scan and dropped after it.
+/// </summary>
+internal sealed class NamePool
+{
+    private const int ShardCount = 64;
+    private readonly HashSet<string>[] _shards = new HashSet<string>[ShardCount];
+
+    public NamePool()
+    {
+        for (int i = 0; i < ShardCount; i++)
+        {
+            _shards[i] = new HashSet<string>(StringComparer.Ordinal);
+        }
+    }
+
+    /// <summary>The pooled string equal to name (ordinal), creating it on first use.</summary>
+    public string Get(ReadOnlySpan<char> name)
+    {
+        HashSet<string> shard = _shards[(int)((uint)string.GetHashCode(name) % ShardCount)];
+        lock (shard)
+        {
+            HashSet<string>.AlternateLookup<ReadOnlySpan<char>> lookup = shard.GetAlternateLookup<ReadOnlySpan<char>>();
+            if (lookup.TryGetValue(name, out string? existing))
+            {
+                return existing;
+            }
+
+            string created = new(name);
+            shard.Add(created);
+            return created;
+        }
+    }
+}
+```
+- Equality is **ordinal** (case-sensitive): `Setup.exe` and `setup.exe` stay two strings, so names are never changed, only shared.
+- **DO NOT** keep the pool after the scan (it would hold every name for the app's lifetime), make it static, or use `string.Intern` (process-wide and never freed).
+
 `ProcessDirectory` steps (implement exactly):
 1. `string path = dir.GetFullPath(); counters.CurrentPath = path;`
-2. Call `DirectoryEnumerator.Enumerate(path, buffer, entries, out int error)`.
+2. Call `DirectoryEnumerator.Enumerate(path, buffer, entries, out int error, names)` (`ProcessDirectory` takes `NamePool names` as its last parameter, Phase 10).
 3. If the status is not `Ok`:
    - `AccessDenied` → `dir.Flags |= NodeFlags.AccessDenied`, `Interlocked.Increment(ref counters.AccessDenied)`, `counters.RecordDenied(path)`.
    - `NotFound` → `dir.Flags |= NodeFlags.Vanished`.
@@ -5408,6 +5456,13 @@ Each phase ends with a working, tested increment. **Do not start phase N+1 until
 13. **Export report** on the Plan page and `ReportExporter` (§18.6 Plan "Export report"). Files: `Services/ReportExporter.cs` (new), `Composition/ServiceRegistration.cs` (register it), `ViewModels/PlanViewModel.cs`, `ViewModels/ResultsViewModel.cs`, `Views/PlanView.xaml`.
 14. Results headline, footnote and skip reasons in words (§18.6 Results "Headline and footnote", "Skip reasons in words"). Files: `ViewModels/ResultsViewModel.cs`, `ViewModels/ActionRowViewModel.cs`, `Views/ResultsView.xaml`.
 15. The legend closes on a click on its button (§18.6 Explore "Closing by a click on the button"). File: `Views/ExploreView.xaml`.
+
+**Lane P10d (memory, NFR-02; approved by the human after the orchestrator measured 624–627 MB; code, main folder). One task:**
+16. `NamePool` and its wiring (§8.3 "Scanning/NamePool.cs", the §7.4 `Enumerate` and `ParseBuffer` changes, and the §8.3 scanner changes: one pool per scan, passed to every worker, `ProcessDirectory` and `Enumerate`). Files: `src/StoragePilot.Core/Scanning/NamePool.cs` (new), `src/StoragePilot.Core/Native/DirectoryEnumerator.cs`, `src/StoragePilot.Core/Scanning/Scanner.cs`, and `tests/StoragePilot.Core.Tests/Scanning/NamePoolTests.cs` (new) with exactly these tests:
+    - `NamePool_EqualNamesShareOneInstance`: two `Get` calls with equal spans from different `char[]` buffers return the same reference (`Assert.Same`) and the right text.
+    - `NamePool_IsOrdinal`: `Get("Setup.exe")` and `Get("setup.exe")` return different instances with their exact text.
+    - `NamePool_ParallelGetsShareOneInstance`: `Parallel.For(0, 10_000, …)` calling `Get` with `"index.js"` (a new `char[]` each time) on many threads; every result is the same reference.
+    - `Scanner_SharesEqualFileNames`: in a `TestSandbox`, create `a\LICENSE` and `b\LICENSE`, scan the sandbox root, and assert the two `FileRecord.Name` values are the same reference (`Assert.Same`). The existing scanner tests must pass unchanged.
 
 **Human checks (the procedures are in `MANUAL_TEST_SCRIPT.md`):** every AC on the VMs in the §22.5 matrix; DA-1 to DA-4 (high contrast and text size are system settings, so agents never change them); the carried-over checks below; code signing with the organization's certificate (§25.2, FUNCTIONAL_SPEC §19 question 2).
 
