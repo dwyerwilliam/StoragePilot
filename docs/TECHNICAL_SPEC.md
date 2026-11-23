@@ -5138,6 +5138,12 @@ Each phase ends with a working, tested increment. **Do not start phase N+1 until
 ### Phase 10: Hardening and release
 **Read:** §18.8, §22.5, §22.6, §24, §25.
 **Tasks:** accessibility pass; high-contrast and 200% text checks; performance measurement and fixes; `THIRD-PARTY-NOTICES.txt`; publish for x64 and ARM64; a full run of `MANUAL_TEST_SCRIPT.md` on every VM in the matrix.
+
+**Carried over from earlier phases (human checks, each must pass here):**
+- Phase 2: the elevated scan of a real C: is within 10% of used space.
+- Phase 8: declining the UAC prompt gives "Not run" with "Administrator approval wasn't given." (the worker path was approved, not declined, on the real PC).
+- Phase 8: on VM 2, the ConfigMgr cache is cleaned through the client API and the client still installs a deployment afterward.
+- FUNCTIONAL_SPEC SCR-07: the category legend for the treemap ("A legend popup lists the category colors") is not built yet.
 **Acceptance:** every FUNCTIONAL_SPEC §18 acceptance criterion passes and is recorded.
 
 ---
