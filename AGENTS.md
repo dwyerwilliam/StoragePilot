@@ -14,7 +14,7 @@ Storage Pilot is a Windows 11-only WPF app (.NET 10) that shows what fills the C
 If this file and the technical spec disagree, **the technical spec wins**. Tell the human about the conflict.
 
 ## Current phase
-**Current phase: 9 (Policy, reports, history, CLI)**. See TECHNICAL_SPEC §23. Do not start Phase 10 until Phase 9 is marked done.
+**Current phase: 10 (Hardening and release)**. See TECHNICAL_SPEC §23. Phase 10 is the last phase; it also holds the human checks carried over from Phases 2 and 8.
 
 | Phase | Name | Status |
 |---|---|---|
@@ -27,7 +27,7 @@ If this file and the technical spec disagree, **the technical spec wins**. Tell 
 | 6 | Rules and reclaim plan (read-only) | done (human checked the plan against Explore) |
 | 7 | Safety guard and user cleanup | done (J1 diff passed in a throwaway Windows container via `tests/manual/Run-J1InContainer.ps1`; the human ran the real Clean flow and checked the screens) |
 | 8 | Elevation and machine cleanup | done (worker refusals, WU cache and service restore passed in a Windows container via `tests/manual/Run-WorkerInContainer.ps1`; the human ran an elevated cleanup on a real PC: no `StateFlags7391` left. Moved to Phase 10 by the human: UAC-decline "Not run" and the ConfigMgr cache check on a managed VM) |
-| 9 | Policy, reports, history, CLI | not started |
+| 9 | Policy, reports, history, CLI | done (CLI checked by running the exe: valid JSON and HTML reports, exit code 4 below the threshold; report-only passed in a Windows container via `tests/manual/Run-J1InContainer.ps1 -ReportOnly`; the human checked History and the per-item selection on the Plan page) |
 | 10 | Hardening and release | not started |
 
 When every acceptance check of the current phase passes, update this table and the "Current phase" line **in the commit that completes that phase**. Never mark a phase done with failing or skipped checks.
