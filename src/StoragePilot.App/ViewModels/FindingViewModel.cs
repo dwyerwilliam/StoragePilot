@@ -15,7 +15,8 @@ public sealed class FindingViewModel : ObservableObject
     private readonly Action<FindingViewModel> _onDetails;
     private readonly Action _onSelectionChanged;
     private bool _isSelected;
-    private ObservableCollection<FindingItemViewModel>? _items;
+    private bool _suppressItemEvents;
+    private ObservableCollection<FindingItemViewModel> _items;
 
     public FindingViewModel(Finding finding, PolicySettings policy, Action<FindingViewModel> onRetry,
                             Action<FindingViewModel> onDetails, Action onSelectionChanged)
@@ -26,6 +27,7 @@ public sealed class FindingViewModel : ObservableObject
         _onDetails = onDetails;
         _onSelectionChanged = onSelectionChanged;
         _isSelected = finding.DefaultSelected;
+        _items = BuildItems(finding.Items, finding.DefaultSelected);
         RetryCommand = new RelayCommand(() => _onRetry(this));
         DetailsCommand = new RelayCommand(() => _onDetails(this));
     }
@@ -36,7 +38,7 @@ public sealed class FindingViewModel : ObservableObject
 
     public IRelayCommand DetailsCommand { get; }
 
-    /// <summary>The per-item rules (§13.3). Their row checkbox is read-only; items are selected in the details panel.</summary>
+    /// <summary>The per-item rules (§13.3). Their row checkbox and item checkboxes are one selection.</summary>
     public bool IsPerItem => Finding.Rule.Action.ItemSelection == ItemSelection.PerItem;
 
     /// <summary>Available or NeedsAdmin (with elevation allowed), never InfoOnly, never report-only (§18.6).</summary>
@@ -45,6 +47,9 @@ public sealed class FindingViewModel : ObservableObject
         && Finding.Rule.Safety != SafetyLevel.InfoOnly
         && (Finding.Status == FindingStatus.Available
             || (Finding.Status == FindingStatus.NeedsAdmin && !_policy.DisableElevation));
+
+    /// <summary>Item checkboxes in the details panel are enabled only for selectable per-item findings (§18.6).</summary>
+    public bool CanSelectItems => IsPerItem && IsSelectable;
 
     public bool MovesToRecycleBin => Finding.Rule.Action.DeleteMode == DeleteMode.RecycleBin;
 
@@ -103,63 +108,122 @@ public sealed class FindingViewModel : ObservableObject
         }
     }
 
-    /// <summary>"Size unknown" when unknown, "about" when approximate (§18.6).</summary>
-    public string SizeText => Finding.Confidence switch
-    {
-        SizeConfidence.Unknown => "Size unknown",
-        SizeConfidence.Approximate => "about " + SizeFormatter.Format(Finding.EstimatedBytes),
-        _ => SizeFormatter.Format(Finding.EstimatedBytes),
-    };
-
-    public string ItemCountText => Finding.ItemCount == 0 ? string.Empty : $"{Finding.ItemCount:N0} items";
-
-    /// <summary>Selection for the header totals. Per-item rules are selected through their items.</summary>
-    public bool IsSelected
-    {
-        get => IsPerItem ? _items is not null && _items.Any(item => item.IsSelected) : _isSelected;
-        set
-        {
-            if (IsPerItem)
-            {
-                if (!value && _items is not null)
-                {
-                    foreach (FindingItemViewModel item in _items)
-                    {
-                        item.IsSelected = false;
-                    }
-                }
-
-                OnPropertyChanged(nameof(IsSelected));
-                _onSelectionChanged();
-                return;
-            }
-
-            if (!IsSelectable || _isSelected == value)
-            {
-                OnPropertyChanged(nameof(IsSelected));
-                return;
-            }
-
-            _isSelected = value;
-            OnPropertyChanged(nameof(IsSelected));
-            _onSelectionChanged();
-        }
-    }
-
-    /// <summary>Items for the details panel. Created the first time they are needed.</summary>
-    public ObservableCollection<FindingItemViewModel> Items
+    /// <summary>"Size unknown" when unknown, "about" when approximate (§18.6).
+    /// A partly selected per-item row shows "{selected} of {total}".</summary>
+    public string SizeText
     {
         get
         {
-            if (_items is null)
+            if (Finding.Confidence == SizeConfidence.Unknown)
             {
-                _items = new ObservableCollection<FindingItemViewModel>(
-                    Finding.Items.Select(item => new FindingItemViewModel(item, ItemSelectionChanged)));
+                return "Size unknown";
             }
 
-            return _items;
+            string prefix = Finding.Confidence == SizeConfidence.Approximate ? "about " : string.Empty;
+            if (IsPartlySelected)
+            {
+                return prefix + SizeFormatter.Format(SelectedBytes) + " of " + SizeFormatter.Format(Finding.EstimatedBytes);
+            }
+
+            return prefix + SizeFormatter.Format(Finding.EstimatedBytes);
         }
     }
+
+    /// <summary>"{total} items", or "{selected} of {total} items" while a per-item row is partly selected.</summary>
+    public string ItemCountText
+    {
+        get
+        {
+            if (IsPartlySelected)
+            {
+                return $"{SelectedItemCount:N0} of {_items.Count:N0} items";
+            }
+
+            return Finding.ItemCount == 0 ? string.Empty : $"{Finding.ItemCount:N0} items";
+        }
+    }
+
+    /// <summary>
+    /// Row checkbox state (§18.6). Per-item rows: true = every item selected, false = none, null = some.
+    /// Bulk rows: true or false only. Setting it selects all items for true or null and clears all for false.
+    /// </summary>
+    public bool? CheckState
+    {
+        get
+        {
+            if (!IsPerItem)
+            {
+                return _isSelected;
+            }
+
+            int selected = SelectedItemCount;
+            if (selected == 0)
+            {
+                return false;
+            }
+
+            return selected == _items.Count ? true : null;
+        }
+        set
+        {
+            // WPF's ToggleButton turns a click on a partly checked box into false (OnToggle: null -> false). The user chose
+            // "a click on a partly checked row selects every item", so any write while partly selected selects all;
+            // the next click (from checked) clears all.
+            bool select = value != false || (IsPerItem && IsPartlySelected);
+            if (!IsSelectable)
+            {
+                OnPropertyChanged(nameof(CheckState));
+                OnPropertyChanged(nameof(IsSelected));
+                return;
+            }
+
+            if (!IsPerItem)
+            {
+                if (_isSelected == select)
+                {
+                    OnPropertyChanged(nameof(CheckState));
+                    return;
+                }
+
+                _isSelected = select;
+                RaiseSelectionChanged();
+                return;
+            }
+
+            // Change every item first, with item events suppressed, then notify once (avoids an event storm).
+            bool changed = false;
+            _suppressItemEvents = true;
+            try
+            {
+                foreach (FindingItemViewModel item in _items)
+                {
+                    if (item.IsSelected != select)
+                    {
+                        item.IsSelected = select;
+                        changed = true;
+                    }
+                }
+            }
+            finally
+            {
+                _suppressItemEvents = false;
+            }
+
+            if (!changed)
+            {
+                OnPropertyChanged(nameof(CheckState));
+                return;
+            }
+
+            RaiseSelectionChanged();
+        }
+    }
+
+    /// <summary>Selection for the header totals and CleanCommand: any item selected for per-item rules.</summary>
+    public bool IsSelected => IsPerItem ? _items.Any(item => item.IsSelected) : _isSelected;
+
+    /// <summary>The items for the details panel. Always created with the finding (§18.6).</summary>
+    public ObservableCollection<FindingItemViewModel> Items => _items;
 
     public long SelectedBytes
     {
@@ -172,7 +236,7 @@ public sealed class FindingViewModel : ObservableObject
 
             if (IsPerItem)
             {
-                return _items is null ? 0 : _items.Where(item => item.IsSelected).Sum(item => item.Item.Bytes);
+                return _items.Where(item => item.IsSelected).Sum(item => item.Item.Bytes);
             }
 
             return _isSelected ? Finding.EstimatedBytes : 0;
@@ -181,17 +245,74 @@ public sealed class FindingViewModel : ObservableObject
 
     public bool HasUnknownSelected => Finding.Confidence == SizeConfidence.Unknown && IsSelected;
 
+    private int SelectedItemCount => _items.Count(item => item.IsSelected);
+
+    /// <summary>True when a per-item row has some, but not all, of its items selected.</summary>
+    private bool IsPartlySelected
+    {
+        get
+        {
+            if (!IsPerItem)
+            {
+                return false;
+            }
+
+            int selected = SelectedItemCount;
+            return selected > 0 && selected < _items.Count;
+        }
+    }
+
     /// <summary>Replaces the finding after a retry and refreshes every displayed value.</summary>
     public void UpdateFinding(Finding finding)
     {
+        bool itemsChanged = !ReferenceEquals(finding.Items, Finding.Items);
         Finding = finding;
+        if (itemsChanged)
+        {
+            _items = BuildItems(finding.Items, finding.DefaultSelected);
+        }
+
         OnPropertyChanged(string.Empty);
         _onSelectionChanged();
     }
 
+    /// <summary>Creates the item rows. Each starts with the finding's DefaultSelected, without raising header updates.</summary>
+    private ObservableCollection<FindingItemViewModel> BuildItems(IReadOnlyList<FindingItem> items, bool defaultSelected)
+    {
+        _suppressItemEvents = true;
+        try
+        {
+            var rows = new ObservableCollection<FindingItemViewModel>(
+                items.Select(item => new FindingItemViewModel(item, ItemSelectionChanged)));
+            foreach (FindingItemViewModel row in rows)
+            {
+                row.IsSelected = defaultSelected;
+            }
+
+            return rows;
+        }
+        finally
+        {
+            _suppressItemEvents = false;
+        }
+    }
+
     private void ItemSelectionChanged()
     {
+        if (_suppressItemEvents)
+        {
+            return;
+        }
+
+        RaiseSelectionChanged();
+    }
+
+    private void RaiseSelectionChanged()
+    {
+        OnPropertyChanged(nameof(CheckState));
         OnPropertyChanged(nameof(IsSelected));
+        OnPropertyChanged(nameof(SizeText));
+        OnPropertyChanged(nameof(ItemCountText));
         _onSelectionChanged();
     }
 }

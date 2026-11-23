@@ -19,7 +19,8 @@
                     </Grid.ColumnDefinitions>
 
                     <CheckBox Grid.Column="0" Margin="0,4,12,0" VerticalAlignment="Top"
-                              IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                              IsChecked="{Binding CheckState, Mode=TwoWay}"
+                              IsThreeState="False"
                               IsEnabled="{Binding IsSelectable}"
                               AutomationProperties.Name="{Binding Title}"/>
 
@@ -165,7 +166,7 @@
                                         <GridViewColumn.CellTemplate>
                                             <DataTemplate>
                                                 <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}"
-                                                          IsEnabled="{Binding DataContext.IsPerItem, ElementName=DetailsRoot}"/>
+                                                          IsEnabled="{Binding DataContext.CanSelectItems, ElementName=DetailsRoot}"/>
                                             </DataTemplate>
                                         </GridViewColumn.CellTemplate>
                                     </GridViewColumn>
