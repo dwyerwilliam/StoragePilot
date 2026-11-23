@@ -12,6 +12,9 @@ public sealed class PathSafetyGuard
     private const string ReportOnlyReason = "Cleaning is turned off by your organization";
     private const string OneDriveManualWarning =
         "This file is in OneDrive. Deleting it removes it from OneDrive on all your devices. To save space without deleting, use 'Free up space' instead.";
+    private const string AppDataManualWarning =
+        "This is app data. The app that owns it may lose its settings or data, or stop working until you reinstall it. You can restore it from the Recycle Bin.";
+    private static readonly string[] AppDataChildren = ["Local", "Roaming", "LocalLow"];
 
     private readonly DenyList _denyList;
     private readonly PolicySettings _policy;
@@ -93,8 +96,9 @@ public sealed class PathSafetyGuard
             return Refuse(fullPath, SafetyVerdict.Deny("Protected location"), warn: true);
         }
 
-        // Location rule A (a file inside a user profile, outside AppData) or rule B (under a custom top-level folder).
-        bool insideUserFiles = IsInsideUserFiles(normalized, env);
+        // Location rule A (inside a user profile; inside AppData only under Local, Roaming or LocalLow) or rule B (under a
+        // custom top-level folder).
+        bool insideUserFiles = IsInsideUserFiles(normalized, env, out bool insideAppData);
         bool insideCustomFolder = !_denyList.IsProtectedRootFolder(topLevel)
                                   && !_denyList.IsProtectedWithoutException(topLevel)
                                   && !_denyList.IsAbsolutelyDenied(topLevel, includeOneDriveRoots: false);
@@ -114,12 +118,19 @@ public sealed class PathSafetyGuard
             return Refuse(fullPath, linked, warn: true);
         }
 
+        var warnings = new List<string>();
+        if (insideAppData)
+        {
+            warnings.Add(AppDataManualWarning);
+        }
+
         if (env.OneDriveAccounts.Any(account => TryNormalize(account.UserFolder) is { } folder
                                                 && PathUtil.IsSameOrUnder(normalized, folder)))
         {
-            warning = OneDriveManualWarning;
+            warnings.Add(OneDriveManualWarning);
         }
 
+        warning = warnings.Count == 0 ? null : string.Join(System.Environment.NewLine + System.Environment.NewLine, warnings);
         return SafetyVerdict.Allow();
     }
 
@@ -293,10 +304,13 @@ public sealed class PathSafetyGuard
     private bool IsExcluded(string normalized) =>
         _exclusions.Any(exclusion => PathUtil.IsSameOrUnder(normalized, exclusion));
 
-    /// <summary>Location rule A of 14.6: strictly inside a user profile (the interactive user, or any profile when elevated),
-    /// and not under that profile's AppData.</summary>
-    private bool IsInsideUserFiles(string normalized, EnvironmentInfo env)
+    /// <summary>Location rule A of 14.6: strictly inside a user profile (the interactive user, or any profile when elevated).
+    /// Inside that profile's AppData, only paths strictly under AppData\Local, AppData\Roaming or AppData\LocalLow qualify
+    /// (insideAppData is then true), and never a protected Windows or Packages area (list B without a list C exception).
+    /// The absolute deny entries (credentials, keys, Office, OneDrive) were already refused by steps 1-9.</summary>
+    private bool IsInsideUserFiles(string normalized, EnvironmentInfo env, out bool insideAppData)
     {
+        insideAppData = false;
         foreach (UserProfileInfo profile in env.Profiles)
         {
             if (!profile.IsInteractiveUser && !env.IsElevated)
@@ -310,11 +324,21 @@ public sealed class PathSafetyGuard
                 continue;
             }
 
-            if (PathUtil.IsSameOrUnder(normalized, PathUtil.Join(profilePath, "AppData")))
+            string appData = PathUtil.Join(profilePath, "AppData");
+            if (!PathUtil.IsSameOrUnder(normalized, appData))
+            {
+                return true;
+            }
+
+            // The Temp folder itself stays: apps expect %TEMP% to exist and Windows does not recreate it. Its contents may go.
+            bool isTempFolder = PathUtil.PathEquals(normalized, PathUtil.Join(PathUtil.Join(appData, "Local"), "Temp"));
+            bool underAppDataChild = AppDataChildren.Any(child => PathUtil.IsStrictlyUnder(normalized, PathUtil.Join(appData, child)));
+            if (!underAppDataChild || isTempFolder || _denyList.IsProtectedWithoutException(normalized))
             {
                 continue;
             }
 
+            insideAppData = true;
             return true;
         }
 

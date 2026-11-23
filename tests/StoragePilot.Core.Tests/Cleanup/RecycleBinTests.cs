@@ -54,4 +54,33 @@ public sealed class RecycleBinTests
         Assert.True(bytes >= 0);
         Assert.True(items >= 0);
     }
+
+    /// <summary>Controlled folder access can return 0x78 after the folder is already in the Recycle Bin (seen on a real PC).
+    /// An item that is gone counts as moved.</summary>
+    [Fact]
+    public void InterpretShellResult_ErrorButItemGoneCountsAsMoved()
+    {
+        DeleteOutcome outcome = RecycleBin.InterpretShellResult(0x78, anyAborted: false, sourceStillExists: false);
+        Assert.True(outcome.Deleted);
+        Assert.Null(outcome.Reason);
+    }
+
+    [Fact]
+    public void InterpretShellResult_SecurityBlockExplainsControlledFolderAccess()
+    {
+        DeleteOutcome outcome = RecycleBin.InterpretShellResult(0x78, anyAborted: false, sourceStillExists: true);
+        Assert.False(outcome.Deleted);
+        Assert.Equal(SkipReason.AccessDenied, outcome.Reason);
+        Assert.Equal(RecycleBin.SecurityBlockedMessage, outcome.Detail);
+    }
+
+    [Fact]
+    public void InterpretShellResult_DeclinedAndSuccessCases()
+    {
+        Assert.Equal(SkipReason.CancelledByUser, RecycleBin.InterpretShellResult(0, anyAborted: true, sourceStillExists: true).Reason);
+        Assert.True(RecycleBin.InterpretShellResult(0, anyAborted: false, sourceStillExists: false).Deleted);
+        DeleteOutcome other = RecycleBin.InterpretShellResult(0x7C, anyAborted: false, sourceStillExists: true);
+        Assert.False(other.Deleted);
+        Assert.Equal(SkipReason.Other, other.Reason);
+    }
 }

@@ -537,10 +537,12 @@ Storage Pilot therefore:
 
 ### 12.2 Manual "Move to Recycle Bin" in Explore
 Allowed only for:
-- Files and folders inside a user profile (`C:\Users\<name>\…`), **excluding** `AppData` and the protected stores listed above. Without elevation, only the interactive user's own profile is allowed.
+- Files and folders inside a user profile (`C:\Users\<name>\…`), excluding the protected stores listed above. Without elevation, only the interactive user's own profile is allowed. Inside `AppData`, only items **inside** `Local`, `Roaming` or `LocalLow` (not those folders themselves, and not the `Local\Temp` folder itself), never the areas Windows manages (`…\Microsoft\Windows` and `Local\Packages`, which holds Store apps and WSL distros), and the confirmation adds: *"This is app data. The app that owns it may lose its settings or data, or stop working until you reinstall it. You can restore it from the Recycle Bin."*
 - Top-level folders directly under `C:\` that are **not** Windows, program, system or setup folders (for example `C:\Temp` or `C:\Data`), and their contents.
 
-Everything else shows the menu item disabled with the reason "Protected location".
+Everything else shows the menu item disabled, and its tooltip says why (for example "Not available: Windows or an app manages this location.").
+
+If Windows Defender's Controlled folder access blocks a move, the message says so and suggests allowing Storage Pilot in Windows Security or moving the item in File Explorer. If Windows reports an error but the item did reach the Recycle Bin, it counts as moved.
 
 ---
 

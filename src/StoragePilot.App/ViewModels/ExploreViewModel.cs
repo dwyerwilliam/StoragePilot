@@ -296,8 +296,26 @@ public sealed partial class ExploreViewModel : ObservableObject, INavigationAwar
         RunOnSelectedPath("Properties", path => _shell.ShowProperties(path));
     }
 
-    /// <summary>Enabled when the guard allows the selected item (14.6). The reason is shown when the user tries anyway.</summary>
+    /// <summary>Enabled when the guard allows the selected item (14.6).</summary>
     private bool CanMoveToRecycleBin => ManualVerdict(out _)?.Allowed == true;
+
+    /// <summary>Tooltip of "Move to Recycle Bin…", shown even while it is disabled, so the user sees why (18.6).</summary>
+    [ObservableProperty] private string _moveToRecycleBinTip = "Select a file or folder first.";
+
+    private void UpdateMoveToRecycleBinTip()
+    {
+        SafetyVerdict? verdict = ManualVerdict(out _);
+        MoveToRecycleBinTip = verdict switch
+        {
+            null => "Select a file or folder first.",
+            { Allowed: true } => "Moves this to the Recycle Bin. You can restore it from there.",
+            { Reason: "Protected location" or "Protected system location" } => "Not available: Windows or an app manages this location.",
+            { Reason: "Protected file" } => "Not available: Windows needs this file.",
+            { Reason: "Excluded" } => "Not available: you excluded this from cleanup.",
+            { Reason: "Path goes through a link" or "Links are never deleted" } => "Not available: this is a link to another folder.",
+            { } denied => $"Not available: {denied.Reason}.",
+        };
+    }
 
     /// <summary>Explore's manual Move to Recycle Bin (18.6). Confirms first, shows the OneDrive warning when it applies,
     /// and writes one ManualRecycle audit record.</summary>
@@ -448,6 +466,7 @@ public sealed partial class ExploreViewModel : ObservableObject, INavigationAwar
     {
         OnPropertyChanged(nameof(SelectedNode));
         MoveToRecycleBinCommand.NotifyCanExecuteChanged();
+        UpdateMoveToRecycleBinTip();
         TreeRowViewModel? row = SelectedNode is { } node ? Tree.RevealNode(node) : null;
         SelectedRow = row;
         UpdateStatus();

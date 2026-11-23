@@ -185,13 +185,56 @@ public sealed class PathSafetyGuardTests
     }
 
     [Fact]
-    public void ManualRecycle_AppDataDenied()
+    public void ManualRecycle_InsideAppDataAllowedWithWarning()
     {
         PathSafetyGuard guard = CreateGuard();
         SafetyVerdict verdict = guard.CheckManualRecycle(@"C:\Users\dana\AppData\Local\Something\cache.bin", MakeEnvironment(), out string? warning);
+        Assert.True(verdict.Allowed, verdict.Reason);
+        Assert.Equal(
+            "This is app data. The app that owns it may lose its settings or data, or stop working until you reinstall it. You can restore it from the Recycle Bin.",
+            warning);
+    }
+
+    /// <summary>AppData itself and its three top folders are never recycled as a whole.</summary>
+    [Theory]
+    [InlineData(@"C:\Users\dana\AppData")]
+    [InlineData(@"C:\Users\dana\AppData\Local")]
+    [InlineData(@"C:\Users\dana\AppData\Roaming")]
+    [InlineData(@"C:\Users\dana\AppData\LocalLow")]
+    [InlineData(@"C:\Users\dana\AppData\Local\Temp")]
+    public void ManualRecycle_AppDataRootsDenied(string path)
+    {
+        PathSafetyGuard guard = CreateGuard();
+        SafetyVerdict verdict = guard.CheckManualRecycle(path, MakeEnvironment(), out string? warning);
         Assert.False(verdict.Allowed);
         Assert.Equal("Protected location", verdict.Reason);
         Assert.Null(warning);
+    }
+
+    /// <summary>Areas Windows manages stay protected inside AppData: Store app and WSL data, and Microsoft\Windows.</summary>
+    [Theory]
+    [InlineData(@"C:\Users\dana\AppData\Local\Packages\CanonicalGroupLimited.Ubuntu_79rhkp1fndgsc")]
+    [InlineData(@"C:\Users\dana\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\x.lnk")]
+    [InlineData(@"C:\Users\dana\AppData\Local\Microsoft\Windows\INetCache\x.dat")]
+    public void ManualRecycle_AppDataWindowsAndPackagesDenied(string path)
+    {
+        PathSafetyGuard guard = CreateGuard();
+        SafetyVerdict verdict = guard.CheckManualRecycle(path, MakeEnvironment(), out _);
+        Assert.False(verdict.Allowed);
+        Assert.Equal("Protected location", verdict.Reason);
+    }
+
+    /// <summary>The absolute deny entries inside AppData (credentials, keys, Office, OneDrive) are refused first.</summary>
+    [Theory]
+    [InlineData(@"C:\Users\dana\AppData\Roaming\Microsoft\Credentials\x")]
+    [InlineData(@"C:\Users\dana\AppData\Local\Microsoft\Office\x")]
+    [InlineData(@"C:\Users\dana\AppData\Local\Microsoft\OneDrive\x")]
+    public void ManualRecycle_AppDataCredentialsDenied(string path)
+    {
+        PathSafetyGuard guard = CreateGuard();
+        SafetyVerdict verdict = guard.CheckManualRecycle(path, MakeEnvironment(), out _);
+        Assert.False(verdict.Allowed);
+        Assert.Equal("Protected system location", verdict.Reason);
     }
 
     [Fact]

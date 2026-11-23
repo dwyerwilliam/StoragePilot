@@ -81,19 +81,47 @@ public sealed class RecycleBin
             return new DeleteOutcome(false, SkipReason.Other, failure.Message);
         }
 
-        // These are legacy shell codes, not Win32 error codes.
+        // These are legacy shell codes, not Win32 error codes. A non-zero code does not prove that nothing moved: Windows
+        // Defender's Controlled folder access, for example, can report 0x78 after the folder is already in the Recycle Bin.
+        bool sourceStillExists = true;
         if (resultCode != 0)
         {
-            _log.Warning("SHFileOperationW returned 0x{Code:X8} for {Path}.", resultCode, fullPath);
-            return new DeleteOutcome(false, SkipReason.Other, $"Shell error 0x{resultCode:X8}");
+            sourceStillExists = File.Exists(fullPath) || Directory.Exists(fullPath);
+            _log.Warning("SHFileOperationW returned 0x{Code:X8} for {Path}. The item is {State}.", resultCode, fullPath,
+                sourceStillExists ? "still there" : "gone (in the Recycle Bin)");
         }
 
+        return InterpretShellResult(resultCode, anyAborted, sourceStillExists);
+    }
+
+    /// <summary>Legacy shell code DE_ACCESSDENIEDSRC: security settings denied access to the source.</summary>
+    internal const int AccessDeniedSourceCode = 0x78;
+
+    internal const string SecurityBlockedMessage =
+        "Windows security blocked the move. If Controlled folder access is on, allow Storage Pilot in Windows Security, or move the item in File Explorer.";
+
+    /// <summary>Maps the result of SHFileOperationW to an outcome (15.3). Checked after the call: an item that is gone was moved,
+    /// whatever code Windows returned.</summary>
+    internal static DeleteOutcome InterpretShellResult(int resultCode, bool anyAborted, bool sourceStillExists)
+    {
         if (anyAborted)
         {
             return new DeleteOutcome(false, SkipReason.CancelledByUser, "The Recycle Bin move was declined.");
         }
 
-        return new DeleteOutcome(true, null, null);
+        if (resultCode == 0)
+        {
+            return new DeleteOutcome(true, null, null);
+        }
+
+        if (!sourceStillExists)
+        {
+            return new DeleteOutcome(true, null, $"Windows reported 0x{resultCode:X8}, but the item is in the Recycle Bin.");
+        }
+
+        return resultCode == AccessDeniedSourceCode
+            ? new DeleteOutcome(false, SkipReason.AccessDenied, SecurityBlockedMessage)
+            : new DeleteOutcome(false, SkipReason.Other, $"Windows couldn't move this to the Recycle Bin (code 0x{resultCode:X8}).");
     }
 
     /// <summary>Returns the size and item count of the Recycle Bin on driveRoot (for example "C:\").

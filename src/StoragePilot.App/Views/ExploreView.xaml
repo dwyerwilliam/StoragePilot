@@ -203,7 +203,8 @@
                         <MenuItem Header="Properties" Command="{Binding ShowPropertiesCommand}"/>
                         <MenuItem Header="Why is this here?" Command="{Binding WhyIsThisHereCommand}"/>
                         <Separator/>
-                        <MenuItem Header="Move to Recycle Bin…" Command="{Binding MoveToRecycleBinCommand}"/>
+                        <MenuItem Header="Move to Recycle Bin…" Command="{Binding MoveToRecycleBinCommand}"
+                                  ToolTip="{Binding MoveToRecycleBinTip}" ToolTipService.ShowOnDisabled="True"/>
                         <MenuItem Header="Exclude from cleanup" Command="{Binding ExcludeFromCleanupCommand}"/>
                     </ContextMenu>
                 </ListView.ContextMenu>
@@ -284,7 +285,8 @@
                     <MenuItem Header="Properties" Command="{Binding ShowPropertiesCommand}"/>
                     <MenuItem Header="Why is this here?" Command="{Binding WhyIsThisHereCommand}"/>
                     <Separator/>
-                    <MenuItem Header="Move to Recycle Bin…" Command="{Binding MoveToRecycleBinCommand}"/>
+                    <MenuItem Header="Move to Recycle Bin…" Command="{Binding MoveToRecycleBinCommand}"
+                                  ToolTip="{Binding MoveToRecycleBinTip}" ToolTipService.ShowOnDisabled="True"/>
                     <MenuItem Header="Exclude from cleanup" Command="{Binding ExcludeFromCleanupCommand}"/>
                 </ContextMenu>
             </ctl:TreemapView.ContextMenu>
