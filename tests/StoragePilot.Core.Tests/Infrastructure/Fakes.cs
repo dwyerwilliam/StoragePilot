@@ -1,10 +1,25 @@
 using StoragePilot.Core.Cleanup;
 using StoragePilot.Core.Cleanup.SystemAbstractions;
 using StoragePilot.Core.Platform;
+using StoragePilot.Core.Policy;
 using StoragePilot.Core.Rules;
 using StoragePilot.Core.Safety;
 
 namespace StoragePilot.Core.Tests.Infrastructure;
+
+/// <summary>Dictionary-backed policy source. Tests never read the real policy key (TECHNICAL_SPEC 19, 23 Phase 9).</summary>
+public sealed class FakePolicySource : IPolicySource
+{
+    private readonly Dictionary<string, object?> _values = new(StringComparer.OrdinalIgnoreCase);
+
+    public FakePolicySource Set(string name, object? value)
+    {
+        _values[name] = value;
+        return this;
+    }
+
+    public object? GetValue(string name) => _values.TryGetValue(name, out object? value) ? value : null;
+}
 
 /// <summary>
 /// Pure string implementation of IKnownPaths for resolver tests. It never touches the disk: every location is a
@@ -64,7 +79,8 @@ public sealed class FakeProfileRemover : IProfileRemover
     public List<string> RemovedSids { get; } = new();
 
     public IReadOnlyList<RemovableProfile> GetCandidates(int minDaysUnused, IReadOnlySet<string> protectedSids,
-                                                         string interactiveSid, string processSid) => Candidates;
+                                                         string interactiveSid, string processSid) =>
+        Candidates.Where(candidate => !protectedSids.Contains(candidate.Sid)).ToList();
 
     public void Remove(string sid) => RemovedSids.Add(sid);
 }

@@ -6,6 +6,8 @@ using StoragePilot.App.Services;
 using StoragePilot.Core.Formatting;
 using StoragePilot.Core.Model;
 using StoragePilot.Core.Platform;
+using StoragePilot.Core.Policy;
+using StoragePilot.Core.Reporting;
 using StoragePilot.Core.Safety;
 
 namespace StoragePilot.App.ViewModels;
@@ -13,22 +15,20 @@ namespace StoragePilot.App.ViewModels;
 /// <summary>Drive health levels (§18.6, SCR-01).</summary>
 public enum DriveHealth { Healthy, Low, Critical }
 
-/// <summary>Home page (SCR-01). Health thresholds are constants in Phase 5; policy values arrive in Phase 9.</summary>
+/// <summary>Home page (SCR-01). Health thresholds come from policy (19.2).</summary>
 public sealed partial class HomeViewModel : ObservableObject, INavigationAware
 {
-    public const double LowSpacePercent = 15;
-    public const double CriticalSpacePercent = 5;
-    private const long LowSpaceBytes = 25L * 1024 * 1024 * 1024;
-    private const long CriticalSpaceBytes = 10L * 1024 * 1024 * 1024;
-
     private readonly AppState _state;
     private readonly NavigationService _navigation;
     private readonly ElevationService _elevation;
     private readonly DialogService _dialogs;
+    private readonly PolicySettings _policy;
     private readonly ILogger _log;
 
-    public HomeViewModel(AppState state, NavigationService navigation, ElevationService elevation, DialogService dialogs, ILogger log)
+    public HomeViewModel(AppState state, NavigationService navigation, ElevationService elevation, DialogService dialogs,
+                         PolicySettings policy, ILogger log)
     {
+        _policy = policy;
         _state = state;
         _navigation = navigation;
         _elevation = elevation;
@@ -81,7 +81,7 @@ public sealed partial class HomeViewModel : ObservableObject, INavigationAware
             {
                 TotalBytes = volume.TotalBytes;
                 FreeBytes = volume.FreeBytes;
-                Health = ComputeHealth(volume);
+                Health = ComputeHealth(volume, _policy);
                 HealthText = Health switch
                 {
                     DriveHealth.Critical => "Critically low on free space",
@@ -107,21 +107,15 @@ public sealed partial class HomeViewModel : ObservableObject, INavigationAware
         }
     }
 
-    /// <summary>§18.6: Critical below 10 GB or 5%; Low below 25 GB or 15%.</summary>
-    public static DriveHealth ComputeHealth(VolumeInfo volume)
-    {
-        if (volume.FreeBytes < CriticalSpaceBytes || volume.FreePercent < CriticalSpacePercent)
+    /// <summary>§18.6 and 19.2: Critical below 10 GB or the policy critical percent; Low below 25 GB or the policy low percent.
+    /// The same rule as ReportBuilder.HealthOf, so Home and the report always agree.</summary>
+    public static DriveHealth ComputeHealth(VolumeInfo volume, PolicySettings policy) =>
+        ReportBuilder.HealthOf(volume, policy) switch
         {
-            return DriveHealth.Critical;
-        }
-
-        if (volume.FreeBytes < LowSpaceBytes || volume.FreePercent < LowSpacePercent)
-        {
-            return DriveHealth.Low;
-        }
-
-        return DriveHealth.Healthy;
-    }
+            "Critical" => DriveHealth.Critical,
+            "Low" => DriveHealth.Low,
+            _ => DriveHealth.Healthy,
+        };
 
     [RelayCommand]
     private async Task AnalyzeAsync()

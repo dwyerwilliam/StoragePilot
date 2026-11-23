@@ -1,5 +1,6 @@
 using StoragePilot.Core.Cleanup;
 using StoragePilot.Core.Logging;
+using StoragePilot.Core.Policy;
 using StoragePilot.Core.Rules;
 using StoragePilot.Core.Tests.Infrastructure;
 using Xunit;
@@ -87,6 +88,34 @@ public sealed class CleanupRunnerTests
         Assert.True(userFileGoneWhenMachineRan);
         Assert.Equal(ActionOutcome.NotRun, session.Results[0].Outcome);
         Assert.Equal(ActionOutcome.Succeeded, session.Results[1].Outcome);
+    }
+
+    [Fact]
+    public async Task CleanupRunner_DisableElevationBlocksMachineActions()
+    {
+        using var sandbox = new TestSandbox();
+        RuleDefinition machineRule = MachineRule();
+        var catalog = new RuleCatalog([machineRule]);
+        var profile = FsTestHelpers.SandboxProfile(sandbox);
+        var host = new FakeMachineActionHost();
+        CleanupRunner runner = CreateRunner(sandbox, catalog, host, UniqueMutexName());
+        CleanupExecutionContext context = FsTestHelpers.CreateContext(sandbox, profile, elevated: false,
+            policy: new PolicySettings { DisableElevation = true });
+        CleanupPlan plan = PlanOf(new CleanupAction
+        {
+            RuleId = MachineRuleId,
+            ActionType = ActionType.WindowsUpdateCache,
+            Scope = RuleScope.Machine,
+            DeleteMode = DeleteMode.Permanent,
+        });
+
+        CleanupSessionResult session = await runner.RunAsync(plan, context, NoProgress, CancellationToken.None);
+
+        // The worker must never start for this session.
+        Assert.Equal(0, host.CallCount);
+        ActionResult result = Assert.Single(session.Results);
+        Assert.Equal(ActionOutcome.NotRun, result.Outcome);
+        Assert.Equal("Turned off by your organization.", result.Message);
     }
 
     [Fact]

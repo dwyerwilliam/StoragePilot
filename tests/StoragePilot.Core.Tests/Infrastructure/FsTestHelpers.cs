@@ -51,7 +51,8 @@ public static class FsTestHelpers
         };
 
     /// <summary>A full execution context. Recycle Bin is always dry run (15.3).</summary>
-    public static CleanupExecutionContext CreateContext(TestSandbox sandbox, UserProfileInfo profile, bool dryRun = false, bool elevated = false)
+    public static CleanupExecutionContext CreateContext(TestSandbox sandbox, UserProfileInfo profile, bool dryRun = false, bool elevated = false,
+                                                        PolicySettings? policy = null)
     {
         var paths = new SandboxKnownPaths(sandbox);
         PathSafetyGuard guard = CreateGuard(sandbox, profiles: [profile.ProfilePath]);
@@ -59,7 +60,7 @@ public static class FsTestHelpers
         {
             Environment = MakeEnvironment(profile, elevated),
             Paths = paths,
-            Policy = new PolicySettings(),
+            Policy = policy ?? new PolicySettings(),
             Tokens = new PathTokenResolver(paths, []),
             Targets = new TargetExpander(Log),
             Guard = guard,

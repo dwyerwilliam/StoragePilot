@@ -92,7 +92,7 @@ public static class WorkerHost
 
         // Step 6. Nothing from the UI process is trusted except rule ids, approved item paths and exclusions.
         EnvironmentInfo env = await new EnvironmentDetector(paths, log).DetectAsync(CancellationToken.None);
-        var policy = new PolicySettings();
+        PolicySettings policy = PolicyReader.Read(new RegistryPolicySource(), log);
         RuleCatalog catalog = RuleCatalogLoader.Load();
 
         // Step 8. A guard for this machine, with no Recycle Bin and no owner window.

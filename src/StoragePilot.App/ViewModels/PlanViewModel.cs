@@ -25,6 +25,9 @@ public sealed partial class PlanViewModel : ObservableObject, INavigationAware
     private readonly ILogger _log;
     private bool _hasSelection;
 
+    /// <summary>False when policy turns cleaning off (ReportOnly). The Clean selected button is hidden then (19.2).</summary>
+    public bool IsCleaningAllowed => !_policy.ReportOnly;
+
     public PlanViewModel(AppState state, NavigationService navigation, ShellService shell,
                          PreconditionChecker preconditions, PolicySettings policy, SettingsService settings,
                          DialogService dialogs, ILogger log)

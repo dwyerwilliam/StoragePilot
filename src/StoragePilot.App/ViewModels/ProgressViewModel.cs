@@ -72,6 +72,8 @@ public sealed partial class ProgressViewModel : ObservableObject, INavigationAwa
 
         // Files changed (even if the session failed partway), so the old findings describe a disk that no longer
         // exists. Drop them and mark the scan out of date: the next Clean up starts a new Analyze (§18.6).
+        // Keep the plan's findings for the Results export before they are dropped (18.5).
+        _state.ReportFindings = _state.Findings;
         _state.Findings = null;
         if (_state.Scan is { } staleScan)
         {

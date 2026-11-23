@@ -17,6 +17,9 @@ public sealed partial class AppState : ObservableObject
     [ObservableProperty] private CleanupSessionResult? _lastCleanup;
     [ObservableProperty] private CleanupPlan? _pendingPlan; // set by Plan after Confirm; Progress takes it, then clears it
 
+    /// <summary>The findings of the last cleanup's plan, kept for the Results export (18.5, 21.2). Progress sets it before it drops Findings.</summary>
+    [ObservableProperty] private IReadOnlyList<Finding>? _reportFindings;
+
     /// <summary>Set by "Why is this here?" so the Plan opens that finding's details (§18.6).</summary>
     [ObservableProperty] private string? _focusRuleId;
 

@@ -16,7 +16,11 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$Image = 'mcr.microsoft.com/dotnet/sdk:10.0-windowsservercore-ltsc2025'
+    [string]$Image = 'mcr.microsoft.com/dotnet/sdk:10.0-windowsservercore-ltsc2025',
+
+    # Sets HKLM\SOFTWARE\Policies\StoragePilot\ReportOnly = 1 inside the container first, then expects nothing to be
+    # removed. Writing that key needs admin rights, so this mode runs as ContainerAdministrator.
+    [switch]$ReportOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -30,8 +34,15 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 $inside = '& C:\manual\Seed-TestData.ps1; if (-not $?) { exit 3 }; dotnet C:\harness\J1Harness.dll; exit $LASTEXITCODE'
+$user = 'ContainerUser'
+if ($ReportOnly) {
+    $inside = 'reg add HKLM\SOFTWARE\Policies\StoragePilot /v ReportOnly /t REG_DWORD /d 1 /f | Out-Null; ' +
+              '& C:\manual\Seed-TestData.ps1; if (-not $?) { exit 3 }; dotnet C:\harness\J1Harness.dll C:\SP-Test --expect-report-only; exit $LASTEXITCODE'
+    $user = 'ContainerAdministrator'
+}
+
 try {
-    & docker run --rm --user ContainerUser -e SP_TEST_VM=1 `
+    & docker run --rm --user $user -e SP_TEST_VM=1 `
         -v "${manual}:C:\manual:ro" -v "${publish}:C:\harness:ro" `
         $Image pwsh -NoProfile -ExecutionPolicy Bypass -Command $inside | Out-Host
     $code = $LASTEXITCODE

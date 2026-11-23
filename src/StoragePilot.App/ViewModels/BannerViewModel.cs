@@ -2,9 +2,10 @@ using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace StoragePilot.App.ViewModels;
 
-/// <summary>Which notice a banner shows (§18.4). Report-only arrives in Phase 9.</summary>
+/// <summary>Which notice a banner shows (§18.4).</summary>
 public enum BannerKind
 {
+    ReportOnly,
     OverTheShoulder,
     StaleScan,
     FsLogix,

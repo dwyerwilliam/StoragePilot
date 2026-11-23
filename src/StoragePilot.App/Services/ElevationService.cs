@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Windows;
 using Serilog;
 using StoragePilot.Core.Native;
+using StoragePilot.Core.Policy;
 
 namespace StoragePilot.App.Services;
 
@@ -11,13 +12,14 @@ public sealed class ElevationService
 {
     private readonly ILogger _log;
 
-    public ElevationService(ILogger log)
+    public ElevationService(ILogger log, PolicySettings policy)
     {
         _log = log;
+        CanRestartElevated = !System.Environment.IsPrivilegedProcess && !policy.DisableElevation;
     }
 
-    /// <summary>False when the process is already elevated (Phase 9 also checks policy.DisableElevation).</summary>
-    public bool CanRestartElevated { get; } = !System.Environment.IsPrivilegedProcess;
+    /// <summary>False when the process is already elevated or policy.DisableElevation is set (19.1).</summary>
+    public bool CanRestartElevated { get; }
 
     public void RestartElevated()
     {

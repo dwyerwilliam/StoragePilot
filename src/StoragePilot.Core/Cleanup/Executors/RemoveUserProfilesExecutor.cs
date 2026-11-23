@@ -45,11 +45,17 @@ public sealed class RemoveUserProfilesExecutor : ICleanupExecutor
         int minDays = Math.Max(catalogDays, context.Policy.StaleProfileDays ?? 0);
 
         var protectedSids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (string name in context.Policy.ProtectedProfiles)
+        foreach (string entry in context.Policy.ProtectedProfiles)
         {
+            if (entry.StartsWith("S-1-", StringComparison.OrdinalIgnoreCase))
+            {
+                protectedSids.Add(entry);
+                continue;
+            }
+
             foreach (UserProfileInfo profile in env.Profiles)
             {
-                if (string.Equals(profile.AccountName, name, StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(profile.AccountName, entry, StringComparison.OrdinalIgnoreCase))
                 {
                     protectedSids.Add(profile.Sid);
                 }
@@ -72,7 +78,7 @@ public sealed class RemoveUserProfilesExecutor : ICleanupExecutor
             RemovableProfile? candidate = item.ExternalId is null
                 ? null
                 : candidates.FirstOrDefault(c => string.Equals(c.Sid, item.ExternalId, StringComparison.OrdinalIgnoreCase));
-            if (candidate is null)
+            if (candidate is null || protectedSids.Contains(candidate.Sid))
             {
                 // The profile was used, signed in or protected since the scan (15.6.9).
                 tally.AddSkip(item.Path, SkipReason.ChangedSinceScan, "No longer eligible for removal.", countAsItem: true);

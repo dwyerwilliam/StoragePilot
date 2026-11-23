@@ -4655,7 +4655,7 @@ public sealed class RegistryPolicySource : IPolicySource
     public object? GetValue(string name);
 }
 ```
-Conversion in `PolicyReader.Read` (each value on its own; a wrong type or bad value logs a Warning naming the value and keeps the default):
+Conversion in `PolicyReader.Read` (each value on its own; a wrong type or bad value logs a Warning naming the value and keeps the default; a value whose read throws `IOException`, `UnauthorizedAccessException` or `SecurityException` also logs a Warning and keeps the default, so an unreadable key never stops the App, the worker or the CLI from starting):
 - DWORD values must be `int`. `ReportOnly`, `DisableElevation`, `MachineAuditEnabled`, `AllowCliClean` accept only 0 or 1.
 - Ranges as in §19.1. `CriticalSpacePercent` must also be below the final `LowSpaceWarningPercent`, or both thresholds fall back to their defaults (15 and 5).
 - `HelpdeskName` 1–80 characters, `HelpdeskPhone` 1–40 characters (trimmed). `HelpdeskUrl` must parse as an absolute `https://` URI, or it is ignored.
@@ -5027,7 +5027,7 @@ public sealed class TestSandbox : IDisposable
 | Safety | every case in §14.5, `DenyList_NoExceptionInsideAbsoluteDeny`, `ManualRecycle_InsideAppDataAllowedWithWarning`, `ManualRecycle_AppDataRootsDenied`, `ManualRecycle_AppDataWindowsAndPackagesDenied`, `ManualRecycle_AppDataCredentialsDenied`, `ManualRecycle_ProfileFileAllowed`, `ManualRecycle_OneDriveAllowedWithWarning`, `ManualRecycle_ProgramFilesDenied`, `ManualRecycle_RootCustomFolderAllowed` |
 | Cleanup | `DeleteMatchingFiles_DeletesOnlyMatchingOldFiles`, `_KeepsTargetRoot`, `_RemovesEmptySubfolders`, `_SkipsLockedFileAsInUse`, `_NeverDeletesThroughJunction` (a junction inside the root points to a sandbox "precious" folder; precious files must survive), `_DryRunDeletesNothing`, `DeleteItems_SkipsChangedSinceScan`, `DeleteItems_WholeFolderRemovesFolder`, `WindowsUpdateCache_RestartsServicesWhenDeletionThrows`, `DiskCleanupHandler_ClearsFlagsWhenToolThrows`, `ConfigMgrCache_DeletesOnlyUnreferencedOldElements`, `RemoveProfiles_SkipsNoLongerEligible`, `ProfileRemover_RejectsMalformedSid`, `CleanupRunner_RunsUserBeforeMachine`, `CleanupRunner_RejectsActionTypeMismatch`, `CleanupRunner_SecondSessionGetsNotRun` (mutex), `SystemToolRunner_RejectsNonSystemExecutable` |
 | Worker | `WorkerProtocol_RoundTrips`, `WorkerHost_RejectsPlanOutsideWorkFolder`, `WorkerHost_RejectsStalePlan`, `WorkerHost_IgnoresUserScopeActions`, `WorkerClient_ReadsOnlyCompleteLines` |
-| Policy | `PolicyReader_UsesDefaultsForMissingValues`, `PolicyReader_RejectsOutOfRange`, `PolicyReader_IgnoresNonHttpsHelpdeskUrl`, `ReportOnly_GuardDeniesEverything` |
+| Policy | `PolicyReader_DefaultsWhenEmpty`, `PolicyReader_ReadsEveryValue`, `PolicyReader_OutOfRangeUsesDefault`, `PolicyReader_WrongTypeUsesDefault`, `PolicyReader_IgnoresNonHttpsHelpdeskUrl`, `PolicyReader_CriticalNotBelowLowUsesDefaults`, `PolicyReader_ExpandsAndNormalizesExcludedPaths`, `PolicyReader_IsManagedWhenAnyValuePresent`, `ReportOnly_GuardDeniesEverything` |
 | Reports | `ReportBuilder_TopFoldersAndCategories`, `HtmlReportWriter_EncodesText`, `TicketSummary_AtMost25Lines`, `CliArguments_Parses`, `CliArguments_RejectsUnknown` |
 
 ### 22.4 `ForbiddenApiTests`
@@ -5064,6 +5064,8 @@ Create `tests/manual/Seed-TestData.ps1`, which seeds a **disposable VM** with:
 - A snapshot of all file paths and sizes under `C:\Users` before cleanup (`before.csv`), for diffing after.
 
 The script must refuse to run unless the environment variable `SP_TEST_VM` equals `1`, so nobody seeds their real machine by accident.
+
+**Report-only in a container.** `Run-J1InContainer.ps1 -ReportOnly` runs as `ContainerAdministrator`, sets `HKLM\SOFTWARE\Policies\StoragePilot\ReportOnly = 1` inside the throwaway container, seeds, and runs `J1Harness C:\SP-Test --expect-report-only`. The harness reads policy with `PolicyReader.Read(new RegistryPolicySource(), log)`, like the App. It fails if the policy is not report-only, if any file left `C:\Users`, or if an old temp file is gone.
 
 **Headless J1 in a container.** `tests/manual/Run-J1InContainer.ps1` (Docker Desktop in Windows-container mode) publishes `tests/manual/J1Harness` and runs it in a throwaway `mcr.microsoft.com/dotnet/sdk:10.0-windowsservercore-ltsc2025` container (`--rm`) as `ContainerUser`, a standard user. `tests/manual` and the harness are mounted read-only. Inside: `Seed-TestData.ps1`, then `J1Harness`, which scans C:, evaluates, selects what J1 selects (every preselected user-scope bulk finding, plus every item of `user.downloads-installers`), runs the real `CleanupRunner` wired like `CleanupSessionFactory`, snapshots `C:\Users` again, and fails if: any removed file is outside the selected roots or approved items; a seeded survivor (fresh temp files, locked file, hard links, 2 GB video, junction loop) is gone; an old temp file remains; or measured free space did not grow. Exit code 0 = PASS. A container has no desktop, so this covers the deletion diff of J1 but **not** the Confirm, Progress and Results screens; those are checked on a desktop VM or Windows Sandbox (Phase 10).
 

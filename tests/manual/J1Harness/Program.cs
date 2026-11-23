@@ -27,7 +27,9 @@ public static class Program
             return 2;
         }
 
-        string snapshotFolder = args.Length > 0 ? args[0] : @"C:\SP-Test";
+        string snapshotFolder = args.Length > 0 && !args[0].StartsWith("--", StringComparison.Ordinal) ? args[0] : @"C:\SP-Test";
+        // With --expect-report-only the container sets the ReportOnly policy first: nothing may be removed at all (FR-POL-04).
+        bool expectReportOnly = args.Contains("--expect-report-only");
         string beforeCsv = Path.Join(snapshotFolder, "before.csv");
         if (!File.Exists(beforeCsv))
         {
@@ -56,7 +58,13 @@ public static class Program
         }, null, CancellationToken.None);
 
         RuleCatalog catalog = RuleCatalogLoader.Load();
-        var policy = new PolicySettings();
+        // The real policy key, read exactly as the App and the CLI read it (19.2).
+        PolicySettings policy = PolicyReader.Read(new RegistryPolicySource(), log);
+        Console.WriteLine($"Policy: report-only {policy.ReportOnly}, managed {policy.IsManaged}");
+        if (expectReportOnly && !policy.ReportOnly)
+        {
+            failures.Add("Report-only mode was expected, but the policy does not say ReportOnly.");
+        }
         var preconditions = new PreconditionChecker(new SystemProbe());
         var recycleBin = new RecycleBin(dryRun: false, log);   // the container's own Recycle Bin
         var evaluator = new RuleEvaluator(catalog, paths, policy, preconditions, new ConfigMgrCacheClient(log), recycleBin,
@@ -122,7 +130,7 @@ public static class Program
 
         // Step 8: measured free space.
         Console.WriteLine($"Free space: {session.FreeBytesBefore:N0} -> {session.FreeBytesAfter:N0} (measured freed {session.MeasuredBytesFreed:N0} B)");
-        if (session.MeasuredBytesFreed <= 0)
+        if (session.MeasuredBytesFreed <= 0 && !expectReportOnly)
         {
             failures.Add("Measured free space did not increase.");
         }
@@ -142,12 +150,27 @@ public static class Program
             failures.Add($"Removed but not selected: {path}");
         }
 
+        if (expectReportOnly)
+        {
+            foreach (string path in removed)
+            {
+                failures.Add($"Report-only, but this was removed: {path}");
+            }
+        }
+
         // Specific seed expectations (Seed-TestData.ps1).
         string profilePath = System.Environment.GetEnvironmentVariable("USERPROFILE") ?? string.Empty;
         string temp = Path.GetFullPath(Path.GetTempPath()).TrimEnd('\\');
         for (int i = 1; i <= 5; i++)
         {
-            ExpectGone(Path.Join(temp, $"sp-old-{i}.tmp"), "old temp file", failures);
+            if (expectReportOnly)
+            {
+                ExpectPresent(Path.Join(temp, $"sp-old-{i}.tmp"), "old temp file (report-only)", failures);
+            }
+            else
+            {
+                ExpectGone(Path.Join(temp, $"sp-old-{i}.tmp"), "old temp file", failures);
+            }
             ExpectPresent(Path.Join(temp, $"sp-fresh-{i}.tmp"), "fresh temp file", failures);
         }
 

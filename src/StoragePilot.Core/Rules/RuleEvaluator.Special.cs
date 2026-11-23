@@ -61,7 +61,7 @@ public sealed partial class RuleEvaluator
         }
 
         int catalogDays = ParseInt(rule, "minDaysSinceReference");
-        int minDays = _policy.ConfigMgrCacheMinDays ?? catalogDays;
+        int minDays = Math.Max(catalogDays, _policy.ConfigMgrCacheMinDays ?? 0);
         DateTime cutoffUtc = ctx.NowUtc.AddDays(-minDays);
 
         long bytes = 0;
@@ -160,11 +160,17 @@ public sealed partial class RuleEvaluator
         int minDays = Math.Max(catalogDays, _policy.StaleProfileDays ?? 0);
 
         var protectedSids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (string name in _policy.ProtectedProfiles)
+        foreach (string entry in _policy.ProtectedProfiles)
         {
+            if (entry.StartsWith("S-1-", StringComparison.OrdinalIgnoreCase))
+            {
+                protectedSids.Add(entry);
+                continue;
+            }
+
             foreach (UserProfileInfo profile in ctx.Env.Profiles)
             {
-                if (string.Equals(profile.AccountName, name, StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(profile.AccountName, entry, StringComparison.OrdinalIgnoreCase))
                 {
                     protectedSids.Add(profile.Sid);
                 }

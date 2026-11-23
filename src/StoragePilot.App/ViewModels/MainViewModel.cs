@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.Input;
 using Serilog;
 using StoragePilot.App.Services;
 using StoragePilot.Core.Platform;
+using StoragePilot.Core.Policy;
 
 namespace StoragePilot.App.ViewModels;
 
@@ -14,10 +15,13 @@ public sealed partial class MainViewModel : ObservableObject
     private readonly AppState _state;
     private readonly DialogService _dialogs;
     private readonly SettingsService _settings;
+    private readonly PolicySettings _policy;
     private readonly ILogger _log;
 
-    public MainViewModel(AppState state, NavigationService navigation, DialogService dialogs, SettingsService settings, ILogger log)
+    public MainViewModel(AppState state, NavigationService navigation, DialogService dialogs, SettingsService settings,
+                         PolicySettings policy, ILogger log)
     {
+        _policy = policy;
         _state = state;
         _dialogs = dialogs;
         _settings = settings;
@@ -87,6 +91,20 @@ public sealed partial class MainViewModel : ObservableObject
         catch (Exception ex)
         {
             _log.Error(ex, "Navigation to Clean up failed");
+            _dialogs.ShowError("Storage Pilot hit an unexpected problem. Details are in the log file.");
+        }
+    }
+
+    [RelayCommand]
+    private async Task NavigateHistoryAsync()
+    {
+        try
+        {
+            await Navigation.NavigateTo<HistoryViewModel>();
+        }
+        catch (Exception ex)
+        {
+            _log.Error(ex, "Navigation to History failed");
             _dialogs.ShowError("Storage Pilot hit an unexpected problem. Details are in the log file.");
         }
     }
@@ -168,6 +186,12 @@ public sealed partial class MainViewModel : ObservableObject
         {
             Banners.Clear();
             EnvironmentInfo? environment = _state.Environment;
+
+            if (_policy.ReportOnly)
+            {
+                Banners.Add(new BannerViewModel(BannerKind.ReportOnly,
+                    "Your organization turned off cleaning on this PC. Storage Pilot shows what uses space, but it doesn't remove anything."));
+            }
 
             if (environment is not null && environment.IsOverTheShoulder)
             {

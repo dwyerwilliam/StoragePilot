@@ -30,6 +30,9 @@
         <DataTemplate DataType="{x:Type vm:ResultsViewModel}">
             <views:ResultsView/>
         </DataTemplate>
+        <DataTemplate DataType="{x:Type vm:HistoryViewModel}">
+            <views:HistoryView/>
+        </DataTemplate>
         <DataTemplate DataType="{x:Type vm:BannerViewModel}">
             <Border Margin="16,8,16,0" Padding="12,8" CornerRadius="8"
                     BorderThickness="1" BorderBrush="{DynamicResource SP.CardBorderBrush}"
@@ -82,8 +85,8 @@
                             <TextBlock Text="Clean up" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
-                    <Button Style="{StaticResource NavButton}" IsEnabled="False"
-                            ToolTip="Available in a later build">
+                    <Button Style="{StaticResource NavButton}" Command="{Binding NavigateHistoryCommand}"
+                            ToolTip="Past cleanups and their results">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Style="{StaticResource IconText}" Text="{StaticResource Glyph.History}"/>
                             <TextBlock Text="History" VerticalAlignment="Center"/>

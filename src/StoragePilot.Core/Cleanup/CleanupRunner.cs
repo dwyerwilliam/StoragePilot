@@ -74,7 +74,7 @@ public sealed class CleanupRunner
 
         foreach ((CleanupAction action, int index) in ordered)
         {
-            string? problem = Validate(action, context.Policy);
+            string? problem = Validate(action, context.Policy, context.Environment);
             if (problem is not null)
             {
                 _log.Error("Action {RuleId} was not run: {Problem}", action.RuleId, problem);
@@ -223,7 +223,7 @@ public sealed class CleanupRunner
     }
 
     /// <summary>Returns the reason an action must not run, or null when it may run (15.2 step 2).</summary>
-    private string? Validate(CleanupAction action, PolicySettings policy)
+    private string? Validate(CleanupAction action, PolicySettings policy, EnvironmentInfo env)
     {
         RuleDefinition? rule = _catalog.Find(action.RuleId);
         if (rule is null)
@@ -242,6 +242,12 @@ public sealed class CleanupRunner
         }
 
         if (policy.DisabledRules.Contains(rule.Id))
+        {
+            return "Turned off by your organization.";
+        }
+
+        // Defense in depth: with DisableElevation, a non-elevated session never starts the worker (15.2 step 2, 19.2).
+        if (action.Scope == RuleScope.Machine && policy.DisableElevation && !env.IsElevated)
         {
             return "Turned off by your organization.";
         }

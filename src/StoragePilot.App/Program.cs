@@ -25,6 +25,12 @@ public static class Program
             return StoragePilot.Core.Worker.WorkerHost.Run(args);
         }
 
+        if (args.Length > 0 && args[0].StartsWith("--", StringComparison.Ordinal))   // added in Phase 9
+        {
+            // The command-line mode: no window, results go to files and exit codes (21.3).
+            return Cli.CliRunner.Run(args);
+        }
+
         AppLogging.ConfigureForUi();   // §20.2
         // Required: Serilog creates the log file only on the first event.
         Log.Information("Storage Pilot {Version} started on Windows build {Build}",

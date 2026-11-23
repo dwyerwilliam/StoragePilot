@@ -1,12 +1,17 @@
 using System.Collections.ObjectModel;
+using System.IO;
+using System.Text;
+using System.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Serilog;
 using StoragePilot.App.Services;
 using StoragePilot.Core.Cleanup;
 using StoragePilot.Core.Formatting;
+using StoragePilot.Core.Model;
 using StoragePilot.Core.Platform;
 using StoragePilot.Core.Policy;
+using StoragePilot.Core.Reporting;
 using StoragePilot.Core.Rules;
 using StoragePilot.Core.Safety;
 
@@ -17,6 +22,7 @@ public sealed partial class ResultsViewModel : ObservableObject, INavigationAwar
 {
     private const string RecycleBinRuleId = "user.recycle-bin";
     private const string NeedsAdministratorMessage = "Needs administrator.";
+    private const string ApprovalDeclinedMessage = "Administrator approval wasn't given.";
 
     private readonly AppState _state;
     private readonly NavigationService _navigation;
@@ -26,12 +32,14 @@ public sealed partial class ResultsViewModel : ObservableObject, INavigationAwar
     private readonly RuleCatalog _catalog;
     private readonly PolicySettings _policy;
     private readonly RecycleBin _recycleBin;
+    private readonly ReportBuilder _reports;
     private readonly ILogger _log;
 
     public ResultsViewModel(AppState state, NavigationService navigation, DialogService dialogs, ShellService shell,
                             CleanupSessionFactory sessions, RuleCatalog catalog, PolicySettings policy, RecycleBin recycleBin,
-                            ILogger log)
+                            ReportBuilder reports, ILogger log)
     {
+        _reports = reports;
         _state = state;
         _navigation = navigation;
         _dialogs = dialogs;
@@ -97,8 +105,14 @@ public sealed partial class ResultsViewModel : ObservableObject, INavigationAwar
         }
 
         // IT handoff: an action could not run for lack of administrator rights (18.6).
-        ShowItHandoff = last.Results.Any(result => result.Outcome == ActionOutcome.NotRun && result.Message == NeedsAdministratorMessage);
-        ItHandoffText = $"Some items need an administrator. Contact {_policy.HelpdeskName}.";
+        // Also shown when policy turned elevation off and a machine finding needs an administrator (19.2).
+        ShowItHandoff = last.Results.Any(result => result.Outcome == ActionOutcome.NotRun
+                                                   && (result.Message == NeedsAdministratorMessage
+                                                       || result.Message == ApprovalDeclinedMessage))
+                        || (_policy.DisableElevation
+                            && (_state.ReportFindings ?? Array.Empty<Finding>()).Any(finding => finding.Status == FindingStatus.NeedsAdmin));
+        string phone = _policy.HelpdeskPhone is null ? string.Empty : $" {_policy.HelpdeskPhone}";
+        ItHandoffText = $"Some items need an administrator. Contact {_policy.HelpdeskName}{phone}.";
         ShowHelpdesk = Uri.TryCreate(_policy.HelpdeskUrl, UriKind.Absolute, out Uri? uri) && uri.Scheme == Uri.UriSchemeHttps;
 
         RefreshRecycleBin();
@@ -187,6 +201,75 @@ public sealed partial class ResultsViewModel : ObservableObject, INavigationAwar
         if (ShowHelpdesk && _policy.HelpdeskUrl is { } url)
         {
             _shell.OpenUrl(url);
+        }
+    }
+
+    /// <summary>Builds the report from the last scan, the findings of the last plan and the last cleanup (21.2).</summary>
+    private ReportModel? BuildReport()
+    {
+        ScanResult? scan = _state.Scan;
+        EnvironmentInfo? env = _state.Environment;
+        if (scan is null || env is null)
+        {
+            return null;
+        }
+
+        return _reports.Build(scan, env, _state.ReportFindings ?? Array.Empty<Finding>(), _state.LastCleanup, DateTime.UtcNow);
+    }
+
+    /// <summary>Copies the ticket summary to the clipboard (UI thread, 21.2).</summary>
+    [RelayCommand]
+    private void CopySummary()
+    {
+        ReportModel? report = BuildReport();
+        if (report is null)
+        {
+            _dialogs.ShowInfo("Scan your PC before you copy a summary.");
+            return;
+        }
+
+        try
+        {
+            Clipboard.SetText(TicketSummaryWriter.ToText(report, _policy));
+        }
+        catch (System.Runtime.InteropServices.ExternalException ex)
+        {
+            _log.Warning(ex, "The summary could not be copied to the clipboard.");
+            _dialogs.ShowError("The summary could not be copied. Try again.");
+        }
+    }
+
+    /// <summary>Saves the full report. The chosen extension picks the writer: .json is JSON, anything else is HTML.</summary>
+    [RelayCommand]
+    private void ExportReport()
+    {
+        ReportModel? report = BuildReport();
+        if (report is null)
+        {
+            _dialogs.ShowInfo("Scan your PC before you export a report.");
+            return;
+        }
+
+        string? path = _dialogs.AskSavePath(
+            $"report-{report.ComputerName}-{DateTime.UtcNow:yyyyMMdd-HHmmss}.html",
+            "Web page (*.html)|*.html|JSON (*.json)|*.json");
+        if (path is null)
+        {
+            return;
+        }
+
+        string text = path.EndsWith(".json", StringComparison.OrdinalIgnoreCase)
+            ? JsonReportWriter.ToJson(report)
+            : HtmlReportWriter.ToHtml(report);
+        try
+        {
+            File.WriteAllText(path, text, new UTF8Encoding(false));
+            _log.Information("The report was exported to {Path}", path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _log.Error(ex, "The report could not be written to {Path}", path);
+            _dialogs.ShowError("The report could not be saved. Choose another location.");
         }
     }
 }

@@ -5,6 +5,7 @@ using StoragePilot.App.Services;
 using StoragePilot.Core.Formatting;
 using StoragePilot.Core.Model;
 using StoragePilot.Core.Platform;
+using StoragePilot.Core.Policy;
 using StoragePilot.Core.Rules;
 using StoragePilot.Core.Safety;
 using StoragePilot.Core.Scanning;
@@ -25,11 +26,14 @@ public sealed partial class ScanViewModel : ObservableObject, INavigationAware
     private readonly ILogger _log;
     private readonly CancellationTokenSource _cancellation = new();
     private readonly Progress<ScanProgress> _progress;   // created on the UI thread (G-09, G-10)
+    private readonly PolicySettings _policy;
 
     public ScanViewModel(AppState state, NavigationService navigation, DialogService dialogs,
                          Scanner scanner, IKnownPaths knownPaths, RuleEvaluator evaluator,
-                         EnvironmentDetector detector, SettingsService settings, ILogger log)
+                         EnvironmentDetector detector, SettingsService settings,
+                         PolicySettings policy, ILogger log)
     {
+        _policy = policy;
         _state = state;
         _navigation = navigation;
         _dialogs = dialogs;
@@ -100,7 +104,8 @@ public sealed partial class ScanViewModel : ObservableObject, INavigationAware
         UserSettings settings = _settings.Current;
         return new EvaluationOptions
         {
-            UserExclusions = settings.Exclusions.ToList(),
+            // Policy exclusions are never shown as cleanable (19.2).
+            UserExclusions = settings.Exclusions.Concat(_policy.ExcludedPaths).ToList(),
             MinAgeOverrides = new Dictionary<string, int>(settings.MinAgeOverrides),
             LargeFileThresholdBytes = settings.LargeFileThresholdBytes,
         };

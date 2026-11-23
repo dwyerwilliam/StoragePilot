@@ -6,6 +6,7 @@ using StoragePilot.Core.Cleanup.SystemAbstractions;
 using StoragePilot.Core.Logging;
 using StoragePilot.Core.Platform;
 using StoragePilot.Core.Policy;
+using StoragePilot.Core.Reporting;
 using StoragePilot.Core.Rules;
 using StoragePilot.Core.Scanning;
 using Serilog;
@@ -35,7 +36,7 @@ public static class ServiceRegistration
 
         // Rules engine (§18.3). The catalog is loaded in App.OnStartup so a broken catalog shows the fatal dialog.
         services.AddSingleton(_ => RuleCatalogLoader.Load());
-        services.AddSingleton(new PolicySettings());
+        services.AddSingleton(sp => PolicyReader.Read(new RegistryPolicySource(), sp.GetRequiredService<ILogger>()));
         services.AddSingleton<ISystemProbe, SystemProbe>();
         services.AddSingleton<PreconditionChecker>();
         services.AddSingleton<IConfigMgrCacheClient, ConfigMgrCacheClient>();
@@ -45,6 +46,7 @@ public static class ServiceRegistration
         services.AddSingleton<IRegistryWriter, RegistryWriter>();
         services.AddSingleton(sp => new RecycleBin(dryRun: false, sp.GetRequiredService<ILogger>()));
         services.AddSingleton<RuleEvaluator>();
+        services.AddSingleton<ReportBuilder>();
 
         // Cleanup (§18.3). Each executor is an ICleanupExecutor; the registry rejects two for the same ActionType.
         services.AddSingleton<ICleanupExecutor, DeleteMatchingFilesExecutor>();
@@ -75,5 +77,6 @@ public static class ServiceRegistration
         services.AddSingleton<SettingsViewModel>();
         services.AddTransient<ProgressViewModel>();
         services.AddTransient<ResultsViewModel>();
+        services.AddTransient<HistoryViewModel>();
     }
 }

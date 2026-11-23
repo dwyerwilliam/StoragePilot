@@ -35,6 +35,20 @@ public sealed class DialogService
         return dialog.ShowDialog() == true;
     }
 
+    /// <summary>Save-file dialog owned by the main window (21.2). Returns the chosen path, or null when cancelled.</summary>
+    public string? AskSavePath(string defaultFileName, string filter)
+    {
+        var dialog = new Microsoft.Win32.SaveFileDialog
+        {
+            FileName = defaultFileName,
+            Filter = filter,
+            AddExtension = true,
+            OverwritePrompt = true,
+        };
+        bool? accepted = dialog.ShowDialog(Application.Current?.MainWindow);
+        return accepted == true ? dialog.FileName : null;
+    }
+
     private static void Show(string message, MessageBoxButton buttons, MessageBoxImage icon)
     {
         ShowWithTitle(message, "Storage Pilot", buttons, icon);

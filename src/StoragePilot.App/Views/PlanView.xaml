@@ -82,6 +82,7 @@
                 <TextBlock Style="{StaticResource Caption}" Text="{Binding RecycleBinFootnote}" TextWrapping="Wrap"/>
                 <StackPanel Orientation="Horizontal" Margin="0,8,0,12">
                     <Button Content="Clean selected" Padding="12,4" Command="{Binding CleanCommand}"
+                            Visibility="{Binding IsCleaningAllowed, Converter={StaticResource BoolToVis}}"
                             ToolTip="Remove the selected items"/>
                 </StackPanel>
                 <TextBlock Text="{Binding EmptyText}" Style="{StaticResource Body}" TextWrapping="Wrap"/>

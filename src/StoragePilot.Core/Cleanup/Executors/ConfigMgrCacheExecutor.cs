@@ -35,8 +35,9 @@ public sealed class ConfigMgrCacheExecutor : ICleanupExecutor
             return ExecutorSupport.Simple(rule.Id, ActionOutcome.NotRun, clock.Elapsed, "Needs administrator.");
         }
 
-        int minDays = context.Policy.ConfigMgrCacheMinDays ?? int.Parse(rule.Action.Parameters["minDaysSinceReference"],
-            System.Globalization.CultureInfo.InvariantCulture);
+        // Policy can only raise the catalog age, never lower it (19.2, FR-POL-04).
+        int catalogDays = int.Parse(rule.Action.Parameters["minDaysSinceReference"], System.Globalization.CultureInfo.InvariantCulture);
+        int minDays = Math.Max(catalogDays, context.Policy.ConfigMgrCacheMinDays ?? 0);
         DateTime cutoffUtc = context.NowUtc.AddDays(-minDays);
 
         var tally = new ExecutorSupport.Tally();
