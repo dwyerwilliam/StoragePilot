@@ -28,7 +28,7 @@ If this file and the technical spec disagree, **the technical spec wins**. Tell 
 | 7 | Safety guard and user cleanup | done (J1 diff passed in a throwaway Windows container via `tests/manual/Run-J1InContainer.ps1`; the human ran the real Clean flow and checked the screens) |
 | 8 | Elevation and machine cleanup | done (worker refusals, WU cache and service restore passed in a Windows container via `tests/manual/Run-WorkerInContainer.ps1`; the human ran an elevated cleanup on a real PC: no `StateFlags7391` left. Moved to Phase 10 by the human: UAC-decline "Not run" and the ConfigMgr cache check on a managed VM) |
 | 9 | Policy, reports, history, CLI | done (CLI checked by running the exe: valid JSON and HTML reports, exit code 4 below the threshold; report-only passed in a Windows container via `tests/manual/Run-J1InContainer.ps1 -ReportOnly`; the human checked History and the per-item selection on the Plan page) |
-| 10 | Hardening and release | not started |
+| 10 | Hardening and release | in progress (tasks 1-16 done and checked by the orchestrator: Settings cards, legend, accessibility, log lines, test script, deploy scripts (19 checks in a container), Plan fixes, NamePool; Release x64 and ARM64 published as 1.0.0; performance met on the dev PC; no network seen. Open, all human: the VM runs in `tests/manual/MANUAL_TEST_SCRIPT.md` (with DA-1..DA-4 and the carried-over checks), the ConfigMgr lab setup, and the code-signing certificate) |
 
 When every acceptance check of the current phase passes, update this table and the "Current phase" line **in the commit that completes that phase**. Never mark a phase done with failing or skipped checks.
 

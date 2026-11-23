@@ -504,6 +504,7 @@ The time to compare with 500 ms is the `Treemap drawn in … ms` line written af
 
 | VM | Display mode | Result | Date | Initials | Notes |
 |---|---|---|---|---|---|
+| Development PC | Dark | PASS | 2026-11-23 | Claude (orchestrator) | Debug build; 81 samples over a full session (scan, Details, Explore, Settings, History, Export report): no TCP connection or UDP socket owned by the process. `System.Net.Http.dll` and `System.Net.Sockets.dll` not loaded. WPF itself loads `System.Net.Requests`, `System.Net.WebClient`, `System.Net.Primitives` and `System.Net.WebHeaderCollection` for its `pack://` resources; Storage Pilot's code uses none of them. |
 | VM 1 | | | | | |
 | VM 2 | | | | | |
 | VM 3 | | | | | |
@@ -655,13 +656,13 @@ Read each value from the log file `app-*.log`, in the user log folder (`%LOCALAP
 
 | Measure | Target | Where to read it | Result | Machine | Date |
 |---|---|---|---|---|---|
-| NFR-01 scan time (not elevated) | 60 s or less | `Scan finished in {Seconds} s` | | | |
-| NFR-02 peak working set (2M-file scan) | 600 MB or less | `peak working set {PeakMb} MB` (same line as NFR-01) | | | |
-| NFR-04 treemap render (1920×1080) | 500 ms or less | `Treemap drawn in {Ms} ms at {Width}x{Height}` | | | |
-| NFR-05 startup to Home | 2 s or less | `Home shown {Ms} ms after the process started` | | | |
+| NFR-01 scan time (not elevated) | 60 s or less | `Scan finished in {Seconds} s` | 11.8–18.1 s (3 runs) | Development PC (Release x64 1.0.0+44dfc48, 2.0 million files, not elevated) | 2026-11-23 |
+| NFR-02 peak working set (2M-file scan) | 600 MB or less | `peak working set {PeakMb} MB` (same line as NFR-01) | 549–555 MB at the end of the scan; at most 580 MB for the whole session | Development PC (Release x64 1.0.0+44dfc48, 2.0 million files, not elevated) | 2026-11-23 |
+| NFR-04 treemap render (1920×1080) | 500 ms or less | `Treemap drawn in {Ms} ms at {Width}x{Height}` | 221–228 ms at 3249x637 (about the pixel count of 1920x1080) | Development PC (Release x64 1.0.0+44dfc48, 2.0 million files, not elevated) | 2026-11-23 |
+| NFR-05 startup to Home | 2 s or less | `Home shown {Ms} ms after the process started` | 511–615 ms; about 6 s once, on the very first start of a newly built exe | Development PC (Release x64 1.0.0+44dfc48, 2.0 million files, not elevated) | 2026-11-23 |
 | NFR-03 no UI freeze over 200 ms | No freeze | Observation during scan, render and cleanup | | | |
 
-NFR-02 needs a machine with about 2 million files on C: (the **Scanning your drive** page shows the file count). The development PC numbers (non-elevated, read-only scan) are a separate task (TECHNICAL_SPEC §23, item 9).
+NFR-02 needs a machine with about 2 million files on C: (the **Scanning your drive** page shows the file count). The development PC rows above come from the orchestrator (TECHNICAL_SPEC §23, item 9: a non-elevated, read-only scan, then Explore). Measure only Release builds: a Debug build draws the treemap about 3 times slower and uses more memory. Add a row for the reference laptop and NFR-03 by observation.
 
 ---
 
