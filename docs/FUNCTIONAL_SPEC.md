@@ -641,7 +641,7 @@ The product is accepted for v1.0 when all of these pass on a clean Windows 11 24
 
 ## 19. Open questions (for product owner)
 
-1. **Distribution:** Intune Win32 app, ConfigMgr application, or a Patch My PC custom app? This affects installer type (MSI vs. EXE).
+1. **Distribution:** Intune Win32 app, ConfigMgr application, or a Patch My PC custom app? This affects installer type (MSI vs. EXE). **Decided:** all three, from the same install and uninstall PowerShell scripts that copy the exe and add a Start menu shortcut. No MSI in v1 (TECHNICAL_SPEC §25.3).
 2. **Code-signing certificate:** which certificate signs releases, given WDAC/AppLocker environments?
 3. **Branding:** final icon, colors and app name casing ("Storage Pilot" in the UI, "StoragePilot" for files and folders).
 4. **Default thresholds:** confirm temp age (2 days), Downloads age (30 days), stale profile age (90 days), and ConfigMgr cache age (7 days).

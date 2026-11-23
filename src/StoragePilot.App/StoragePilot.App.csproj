@@ -15,4 +15,15 @@
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.0" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- added in Phase 10 (§25.4): read by SettingsViewModel for Settings › About -->
+    <EmbeddedResource Include="THIRD-PARTY-NOTICES.txt" LogicalName="StoragePilot.App.THIRD-PARTY-NOTICES.txt" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- added in Phase 10: the UTC build date, shown in Settings › About -->
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>BuildDate</_Parameter1>
+      <_Parameter2>$([System.DateTime]::UtcNow.ToString("yyyy-MM-dd"))</_Parameter2>
+    </AssemblyAttribute>
+  </ItemGroup>
 </Project>

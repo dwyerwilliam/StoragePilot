@@ -178,7 +178,9 @@ If every acceptance check is PASS, commit as AGENTS.md step 5 describes: update 
 | `P1` | complete Phase 1 (Model, paths and native layer) | Phase 1 | empty |
 | `A` | complete Phase 2 (Scanner and classification), then Phase 3 (Environment detection) | Phase 2 and Phase 3 | see 5.5 |
 | `B` | complete Phase 4 (Treemap core) | Phase 4 | see 5.6 |
-| `P5` to `P10` | complete Phase N (its name from §2 of this file) | Phase N | empty |
+| `P5` to `P9` | complete Phase N (its name from §2 of this file) | Phase N | empty |
+| `P10a` | do Phase 10 tasks 1 to 4 (Settings page, treemap legend, accessibility pass, performance log lines) | Phase 10 | see 5.7 |
+| `P10b` | do Phase 10 tasks 5 and 6 (manual test script, deploy scripts, deployment notes) | Phase 10 | see 5.7 |
 
 ### 5.4 Lane `P0` rules
 ```text
@@ -201,6 +203,25 @@ If every acceptance check is PASS, commit as AGENTS.md step 5 describes: update 
 - Build test trees by hand from the Phase 1 model types (DirectoryNode, FileRecord), and set TotalAllocated and FileCount on every directory yourself (§17.8). Do not call Scanner, Aggregator or Classifier; they do not exist in your worktree.
 - Never search for, open or read WinDirStat source code. Use only TECHNICAL_SPEC §17.
 - Save the BMP visual-inspection image to the path §17.8 names (%TEMP%\SPTests\treemap-inspection.bmp), put the full path in your report, and report the visual check as NEEDS HUMAN.
+```
+
+### 5.7 Lanes `P10a` and `P10b` rules
+`P10a` runs in the main folder; `P10b` runs in a worktree at the same time. Their files do not overlap.
+
+`P10a`:
+```text
+- Do only Phase 10 tasks 1 to 4, in order. Tasks 5 to 11 belong to another agent or the orchestrator.
+- THIRD-PARTY-NOTICES.txt and the .csproj changes already exist. Do not edit them.
+- Do not start the app, and do not drive its windows. The orchestrator checks the screens. Report every on-screen check as NEEDS HUMAN.
+- Change no visible text, layout or behaviour beyond what the four tasks name.
+```
+
+`P10b`:
+```text
+- You work in a git worktree. Do only Phase 10 tasks 5 and 6. Create exactly these files: tests/manual/MANUAL_TEST_SCRIPT.md, deploy/Install-StoragePilot.ps1, deploy/Uninstall-StoragePilot.ps1, docs/DEPLOYMENT.md. Edit nothing else; another agent is changing src/ at the same time. The docs/ rule in the scope fence has one exception: you create docs/DEPLOYMENT.md.
+- NEVER run the deploy scripts. They need administrator rights and change Program Files. Check only that they parse, as task 6 says.
+- Take every fact (criteria, button texts, registry values, arguments, exit codes, folders) from FUNCTIONAL_SPEC or TECHNICAL_SPEC. If a procedure needs a fact the specs do not give, write "TODO (spec gap): …" in that place and list it under "Questions for a human".
+- Build and test still run after each task (nothing in src/ changes, so they must stay green).
 ```
 
 ---

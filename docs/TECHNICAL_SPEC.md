@@ -168,7 +168,11 @@ StoragePilot/
 ├─ docs/
 │  ├─ FUNCTIONAL_SPEC.md
 │  ├─ TECHNICAL_SPEC.md
-│  └─ HAIKU_PROMPTS.md               (for the orchestrator that launches agents)
+│  ├─ HAIKU_PROMPTS.md               (for the orchestrator that launches agents)
+│  └─ DEPLOYMENT.md                  (for IT: packaging, policy, command line; Phase 10)
+├─ deploy/                            (Phase 10, §25.3)
+│  ├─ Install-StoragePilot.ps1
+│  └─ Uninstall-StoragePilot.ps1
 ├─ assets/
 │  └─ icons/                          (icon art and installer icons, §3.9)
 │     ├─ StoragePilot.svg
@@ -329,6 +333,7 @@ StoragePilot/
 │  └─ StoragePilot.App/
 │     ├─ StoragePilot.App.csproj
 │     ├─ app.manifest
+│     ├─ THIRD-PARTY-NOTICES.txt       (embedded resource, shown in Settings › About; §25.4)
 │     ├─ Program.cs
 │     ├─ App.xaml
 │     ├─ App.xaml.cs
@@ -506,6 +511,17 @@ If `MVVMTK0045` appears (it should not with an unversioned TFM), stop and ask. D
   <ItemGroup>
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- added in Phase 10 (§25.4): read by SettingsViewModel for Settings › About -->
+    <EmbeddedResource Include="THIRD-PARTY-NOTICES.txt" LogicalName="StoragePilot.App.THIRD-PARTY-NOTICES.txt" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- added in Phase 10: the UTC build date, shown in Settings › About -->
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>BuildDate</_Parameter1>
+      <_Parameter2>$([System.DateTime]::UtcNow.ToString("yyyy-MM-dd"))</_Parameter2>
+    </AssemblyAttribute>
   </ItemGroup>
 </Project>
 ```
@@ -4316,6 +4332,8 @@ public sealed class DialogService
     public void ShowError(string message);            // MessageBox, Error icon, owner = the main window, title "Storage Pilot"
     public void ShowInfo(string message);
     public bool Confirm(string title, string message); // MessageBox OK/Cancel; true on OK
+    public string? AskFolder();                       // Phase 10: Microsoft.Win32.OpenFolderDialog { Title = "Choose a folder to exclude", Multiselect = false },
+                                                      // owner = the main window; returns FolderName, or null when cancelled
 }
 
 public sealed class ShellService
@@ -4475,6 +4493,11 @@ public sealed partial class TreeRowViewModel : ObservableObject
 `ExtensionListViewModel`: rows with swatch, extension (`(no extension)` for id 0), description (`FileTypeDescriptionService`: `SHGetFileInfoW("x" + ext, FILE_ATTRIBUTE_NORMAL, …, SHGFI_TYPENAME | SHGFI_USEFILEATTRIBUTES)` on the UI thread, cached), bytes, percent, files. Selecting a row sets `HighlightExtensionId`. Selecting it again clears it.
 - The swatch is visible **only** while `ColorMode == FileType` (`Visibility` bound to `IsFileTypeColor` through `BoolToVis`). **DO NOT** show it in Category mode: the file-type palette reuses the category colors (for example, the 5th largest type gets `#D9B43A`, the same gold as Caches & temp), so a human check read the swatches as a treemap legend.
 
+**Legend (Phase 10, SCR-07).** In the Explore toolbar, right after **Color by file type**, a `ToggleButton` `x:Name="LegendButton"` with the text "Legend" and `AutomationProperties.Name="Show the treemap colors"`, visible only while `IsFileTypeColor` is false (Category mode). A `Popup` with `PlacementTarget="{Binding ElementName=LegendButton}"`, `Placement="Bottom"`, `StaysOpen="False"`, and `IsOpen` bound two-way to `LegendButton.IsChecked`. Its content: a `Border` (`SP.CardBrush` background, `SP.CardBorderBrush` border, padding 12, corner radius 8) with the title "Treemap colors" and an `ItemsControl` over `ExploreViewModel.LegendRows`; each row is a 14 × 14 `Rectangle` (`Fill="{Binding ColorHex}"`, `Stroke` = `SP.CardBorderBrush`) and the `Label`, margin `0,2`.
+- `public sealed record LegendRow(string Label, string ColorHex);` nested in `ExploreViewModel` (a "#RRGGBB" string; WPF converts it to a `Brush` in the binding). `public IReadOnlyList<LegendRow> LegendRows` holds the 15 categories in the §9.4 table order (`ColorPalette.LegendLabel(c)`, `ColorPalette.ForCategory(c)` formatted `$"#{rgb:X6}"`), then "Free space" (`ColorPalette.FreeSpaceDark` when `IsDarkTheme`, else `FreeSpaceLight`) and "Unknown space" (`ColorPalette.Unaccounted`). Rebuild it (and raise `PropertyChanged`) when `IsDarkTheme` changes.
+- `ExploreView`'s key handler closes the legend on Esc (`LegendButton.IsChecked = false`, `e.Handled = true`) when it is open.
+- **DO NOT** show the legend in File type mode: there, the swatches in the file types list are the key (see the swatch rule above).
+
 **Toolbar, zoom and breadcrumbs** (`ExploreViewModel`):
 - `TreemapRoot` (`DirectoryNode`, starts at `scan.Root`) is what the treemap shows. `Breadcrumbs` (`ObservableCollection<DirectoryNode>`) holds the chain from `scan.Root` to `TreemapRoot`.
 - `ZoomCommand(DirectoryNode)` sets `TreemapRoot`. `ZoomOutCommand` goes to the parent (disabled at the scan root). `NavigateBreadcrumbCommand(DirectoryNode)` jumps to that crumb.
@@ -4522,6 +4545,18 @@ public sealed record UserSettings
 
 **Window placement.** Save in `MainWindow.OnClosing` (not `OnClosed`: after the window is destroyed `RestoreBounds` is always `Rect.Empty`) from `Window.RestoreBounds` plus `WindowState == Maximized`, but **only** if `Left`, `Top`, `Width` and `Height` are all finite (`double.IsFinite`) and `Width > 0 && Height > 0`. `RestoreBounds` is `Rect.Empty` (infinite values) for a window that was never moved or resized, and `System.Text.Json` throws on infinity or NaN. Otherwise keep the previous `Window` value. On restore, apply the saved rectangle only if it is finite, at least `MinWidth` × `MinHeight`, and intersects `SystemParameters.VirtualScreenLeft/Top/Width/Height`; otherwise use the default size and center on screen. Saving settings on close must never throw: wrap it in `try/catch`, log a Warning, and continue closing.
 
+**Settings cards (Phase 10, SCR-09, FR-POL-03).** The page shows these cards in this order: Appearance, Your files, Excluded folders, Scanning, Privacy, About. `SettingsViewModel` also takes `ShellService` and `PolicySettings` in its constructor (both are already registered in DI).
+- **Excluded folders:** the caption becomes "Storage Pilot never cleans these folders and never shows them as cleanable." Add a **Browse…** button before **Add**: `BrowseExclusionCommand` calls `_dialogs.AskFolder()`; on `null` it does nothing; otherwise it sets `NewExclusion` to the folder and runs the existing `AddExclusion()` (same validation and messages).
+- **Scanning:** a `CheckBox` "Show items with nothing to clean" bound to `[ObservableProperty] bool _showNothingFound`. `LoadFromSettings` sets it from `UserSettings.ShowNothingFound`; `OnShowNothingFoundChanged` calls `Save()` unless loading; `Save()` writes `ShowNothingFound = ShowNothingFound`. Caption: "Applies the next time you open Clean up." (`PlanViewModel.Load` already reads it.)
+- **Privacy:** the fixed text "Storage Pilot never connects to the internet. Logs and reports stay on this PC unless you share them." and a button **Open log folder** (`OpenLogFolderCommand` → `_shell.OpenFolder(AppPaths.UserLogs)`).
+- **About:** read-only text, computed once in the constructor:
+  - `VersionText` = "Version " + the App assembly's `AssemblyInformationalVersionAttribute.InformationalVersion`, or "Version unknown". The SDK appends `+<40-character commit id>`: show the part before `+`, then, when a suffix exists, " (" + its first 7 characters + ")". Example: "Version 1.0.0 (e4896cf)".
+  - `BuildDateText` = "Built " + the value of the `AssemblyMetadataAttribute` whose `Key` is `BuildDate` (§3.4), or "Build date unknown".
+  - `PolicyText` = `policy.IsManaged` ? "Managed by your organization" : "No organization policy is set."
+  - The fixed text "Command line: StoragePilot.exe --report <folder> writes reports and returns an exit code. It shows nothing in a console window."
+  - An `Expander` "Open-source notices" holding a read-only `TextBox` (`TextWrapping="Wrap"`, `VerticalScrollBarVisibility="Auto"`, `MaxHeight="300"`, `FontFamily="Consolas"`) bound to `NoticesText`. `NoticesText` is read once from the embedded resource `StoragePilot.App.THIRD-PARTY-NOTICES.txt` (`Assembly.GetManifestResourceStream` + `StreamReader`). If the stream is null or reading throws `IOException`, log a Warning and use "The notices could not be loaded."
+- **DO NOT** show the policy's helpdesk phone or any other policy value on the About card. Only managed or not.
+
 `ThemeChoice` and `WindowPlacementSettings` live in `UserSettings.cs` (small types used only with it, G-21). Stored as `%LOCALAPPDATA%\StoragePilot\settings.json` (`AppPaths.SettingsFile`) via an App-level `AppJsonContext` (source-generated, in `Services/AppJsonContext.cs`). A corrupt file is logged, renamed to `settings.bad.json`, and defaults are used.
 
 #### 18.6.1 How settings affect rules
@@ -4555,6 +4590,19 @@ public sealed record UserSettings
 - Explore: F6 cycles focus tree → file types → treemap. Ctrl+F focuses search. Esc closes the details panel and dialogs.
 - Size text read by screen readers uses words: `SizeFormatter.FormatForSpeech(bytes)` → "2.4 gigabytes".
 - Test at 200% text scaling and in a high-contrast theme (§22.5).
+
+**Phase 10 pass (exact changes):**
+| Where | Change |
+|---|---|
+| Esc, Plan | `PlanView` gets `<UserControl.InputBindings><KeyBinding Key="Escape" Command="{Binding CloseDetailsCommand}"/></UserControl.InputBindings>`. |
+| Esc, Explore | Closes the legend popup (§18.6 Legend). Dialogs already close on Esc (`MessageBox`, `ConfirmDialog`'s `IsCancel` button). |
+| Plan row size | `FindingViewModel.SizeSpeechText`: the `SizeText` rules with `FormatForSpeech` ("Size unknown", "about 2.4 gigabytes", "1.8 gigabytes of 2.2 gigabytes"). Raised wherever `SizeText` is raised. The row's size `TextBlock` gets `AutomationProperties.Name="{Binding SizeSpeechText}"`. |
+| Plan header | `PlanViewModel.TotalSelectedSpeechText` = "Selected: " + `FormatForSpeech(selected)`, set next to `TotalSelectedText`. On the "Selected:" `TextBlock`. |
+| Home drive card | `HomeViewModel.DriveSpeechText` = "{FormatForSpeech(FreeBytes)} free of {FormatForSpeech(TotalBytes)}", set in `Refresh` next to `TotalBytes`/`FreeBytes`. On the `DriveUsageBar` element. |
+| Results headline | `ResultsViewModel.HeadlineSpeechText`: "You freed {FormatForSpeech(freed)}." or "No space was freed.", set next to `HeadlineText`. On the headline `TextBlock`. |
+| Icon-only buttons | Every `Button` or `ToggleButton` in `Views/*.xaml` and `Controls/*.xaml` whose visible content has no text (only a glyph from `Icons.xaml` or an image) gets `AutomationProperties.Name` (its tooltip text, or the action in 2–4 words). |
+| Chips | The Plan chip template's root element gets `AutomationProperties.Name="{Binding}"` (the chip text). |
+- **DO NOT** change any visible text, layout or color in this pass. **DO NOT** hard-code colors; views use `SP.*` brushes or the theme's (§18.7), which is what makes high contrast work.
 
 ### 18.9 `SizeFormatter` (Core, `Formatting/SizeFormatter.cs`)
 ```csharp
@@ -5063,6 +5111,17 @@ Find the repository root by walking up from `AppContext.BaseDirectory` until `St
 ### 22.5 Manual test script and VM setup
 Create `tests/manual/MANUAL_TEST_SCRIPT.md` containing one numbered procedure per acceptance criterion in FUNCTIONAL_SPEC §18, with expected results and a pass/fail column.
 
+**Layout of `MANUAL_TEST_SCRIPT.md` (Phase 10).** Headings in this order:
+1. **How to use this script**: who runs it (a human on disposable VMs only, never a daily-use PC), the result codes (`PASS`, `FAIL`, `N/A` with a reason), and that every result row records the date and the tester's initials.
+2. **Test machines**: the §22.5 VM matrix as a table (VM 1–4, what each has), plus the four display modes (light, dark, a high-contrast theme, 200% text size from Settings › Accessibility › Text size).
+3. **Before each VM run**: take a VM checkpoint; set `SP_TEST_VM=1`; run `Seed-TestData.ps1`; copy the published exe to the VM; after the run, restore the checkpoint.
+4. **Acceptance criteria**: `AC-01` … `AC-14`, one `###` section each, in FUNCTIONAL_SPEC §18 order. Each section has: the criterion quoted exactly; **Setup**; **Steps** (numbered, one action each, naming the exact button and page texts from FUNCTIONAL_SPEC §9 and TECHNICAL_SPEC §18.6); **Expected** (observable results only); **Automated coverage** (one line, or "None"); and a result table with columns `VM`, `Display mode`, `Result`, `Date`, `Initials`, `Notes` and one empty row per VM it applies to. Automated coverage to state: AC-01 `Run-J1InContainer.ps1` (deletion diff only; the screens still need a VM); AC-09 `Run-J1InContainer.ps1 -ReportOnly` (no files removed; the hidden button still needs a VM); AC-11 `Run-WorkerInContainer.ps1` and the `WindowsUpdateCacheExecutor` fault-injection tests; AC-13 none automated (run the exe).
+5. **Checks carried over from earlier phases**: `CO-1` … `CO-4`, from the Phase 10 "Carried over" list, same section format.
+6. **Display and accessibility checks**: `DA-1` every page in light, dark and high contrast (text readable, nothing invisible, focus visible); `DA-2` every page at 200% text size (nothing clipped, every button reachable by scrolling); `DA-3` keyboard only through J1 (Tab, Enter, Space, Esc, F6 and Ctrl+F in Explore); `DA-4` Narrator reads sizes as words on the Plan, Home and Results pages.
+7. **Performance**: a table with `Measure`, `Target`, `Where to read it`, `Result`, `Machine`, `Date`: NFR-01 scan time, NFR-02 peak working set, NFR-04 treemap render time, NFR-05 startup time, each read from the `app-*.log` line in §22.6; NFR-03 (no freeze over 200 ms) by observation.
+8. **Release checklist**: §25.5 copied as checkboxes.
+- **DO NOT** include steps that clean anything on a machine that is not a disposable VM. **DO NOT** invent behaviour: every expected result must come from FUNCTIONAL_SPEC or TECHNICAL_SPEC.
+
 Create `tests/manual/Seed-TestData.ps1`, which seeds a **disposable VM** with:
 - `%TEMP%` files dated 10 days old (set both `CreationTime` and `LastWriteTime`) plus fresh files that must survive.
 - A junction loop: `New-Item -ItemType Junction -Path "$env:USERPROFILE\loop" -Target $env:USERPROFILE`.
@@ -5083,7 +5142,13 @@ The script must refuse to run unless the environment variable `SP_TEST_VM` equal
 VM matrix: (1) Windows 11 25H2 standalone, (2) Windows 11 24H2 domain-joined with the ConfigMgr client and Patch My PC-published content in `ccmcache`, (3) an Intune-enrolled VM with the IME, (4) an ARM64 device or VM. Run each in light, dark, and a high-contrast theme, and once at 200% text size.
 
 ### 22.6 Performance checks
-On a reference laptop (NVMe, 8+ logical CPUs, around 1M files on C:), record in the PR: scan time (non-elevated and elevated), peak working set, and treemap render time at full HD. Targets: NFR-01, NFR-02, NFR-04. Log these numbers at Information level after each scan and render so they appear in `app-*.log`.
+On a reference laptop (NVMe, 8+ logical CPUs, around 1M files on C:), record in the PR: scan time (non-elevated and elevated), peak working set, and treemap render time at full HD. Targets: NFR-01, NFR-02, NFR-04, NFR-05. Log these numbers at Information level so they appear in `app-*.log` (Phase 10, exact lines):
+| Where | When | Line |
+|---|---|---|
+| `ScanViewModel`, right after `_state.Volume = result.Volume;` | every finished scan | `_log.Information("Scan finished in {Seconds:F1} s: {Files} files, {Folders} folders, elevated {Elevated}, peak working set {PeakMb} MB", result.Duration.TotalSeconds, result.FilesScanned, result.DirectoriesScanned, result.WasElevated, peakMb)` with `using Process self = Process.GetCurrentProcess(); long peakMb = self.PeakWorkingSet64 / (1024 * 1024);` |
+| `TreemapView.RenderAsync` | every render that was not cancelled | A `Stopwatch` started before `Task.Run` and read after `UpdateSelectionOverlay()`: `Log.Information("Treemap drawn in {Ms} ms at {Width}x{Height}", ms, width, height)` (the control's existing static Serilog `Log`). |
+| `MainWindow` | the first `ContentRendered` only | `using Process self = Process.GetCurrentProcess(); double ms = (DateTime.UtcNow - self.StartTime.ToUniversalTime()).TotalMilliseconds;` then `Log.Information("Home shown {Ms:F0} ms after the process started", ms)`. |
+- **DO NOT** log paths or file names in these lines. **DO NOT** call `Process.Start` (G-11); `GetCurrentProcess` is allowed.
 
 ---
 
@@ -5299,8 +5364,28 @@ Each phase ends with a working, tested increment. **Do not start phase N+1 until
 **DO NOT:** write to the registry (`HKLM\SOFTWARE\Policies\StoragePilot` included) or change any policy on the development machine. An agent finishes when the build and tests are green; the orchestrator runs the CLI and the report-only check.
 
 ### Phase 10: Hardening and release
-**Read:** §18.8, §22.5, §22.6, §24, §25.
-**Tasks:** accessibility pass; high-contrast and 200% text checks; performance measurement and fixes; `THIRD-PARTY-NOTICES.txt`; publish for x64 and ARM64; a full run of `MANUAL_TEST_SCRIPT.md` on every VM in the matrix.
+**Read:** §9.4, §18.4.1, §18.6 (Explore "Legend", Settings "Settings cards"), §18.7, §18.8, §19.1, §20.1, §21.3, §22.5, §22.6, §24, §25.
+
+**Done by the orchestrator before the lanes start (in the spec commit):** `src/StoragePilot.App/THIRD-PARTY-NOTICES.txt` (§25.4) and the two Phase 10 `ItemGroup`s in `StoragePilot.App.csproj` (§3.4). Lanes do not edit any `.csproj`.
+
+**Lane P10a (code, main folder). Tasks in order:**
+1. Settings page: `DialogService.AskFolder` (§18.4.1) and the Settings cards (§18.6 "Settings cards"). Files: `Services/DialogService.cs`, `ViewModels/SettingsViewModel.cs`, `Views/SettingsView.xaml`.
+2. Treemap legend (§18.6 "Legend"). Files: `ViewModels/ExploreViewModel.cs`, `Views/ExploreView.xaml(.cs)`.
+3. Accessibility pass (§18.8 "Phase 10 pass"). Files: the view models and views that table names.
+4. Performance log lines (§22.6). Files: `ViewModels/ScanViewModel.cs`, `Controls/TreemapView.xaml.cs`, `Views/MainWindow.xaml.cs`.
+
+**Lane P10b (documents and scripts, worktree). Tasks in order:**
+5. `tests/manual/MANUAL_TEST_SCRIPT.md` (§22.5 "Layout").
+6. `deploy/Install-StoragePilot.ps1`, `deploy/Uninstall-StoragePilot.ps1` and `docs/DEPLOYMENT.md` (§25.3). Check both scripts parse: `[System.Management.Automation.Language.Parser]::ParseFile(path, [ref]$null, [ref]$errors)` with no errors. **DO NOT** run them: they need administrator rights and change Program Files.
+
+**Orchestrator, after the lanes:**
+7. Publish x64 and ARM64 (§25.1) with `-p:Version=1.0.0 -p:SourceRevisionId=<short git sha>`. Check that the x64 exe's `--version --report <temp folder>` writes `1.0.0+<sha>`.
+8. Run both deploy scripts in a throwaway Windows container as `ContainerAdministrator`: install, check the exe and the shortcut exist, uninstall, check both are gone and a seeded `%ProgramData%\StoragePilot\Audit` file is untouched.
+9. Performance numbers on the development PC (a non-elevated, read-only scan; no cleaning), recorded in `MANUAL_TEST_SCRIPT.md` "Performance".
+10. Network (AC-14) on the development PC with the Debug build: a full session with no cleaning (scan, Explore, Plan details, Export report). Pass = no TCP connection owned by the process at any sample (`Get-NetTCPConnection -OwningProcess`, every 250 ms) and no `System.Net.Http.dll` or `System.Net.Sockets.dll` among its loaded modules.
+11. A UI Automation walk of the new Settings cards and the legend on the Debug build.
+
+**Human checks (the procedures are in `MANUAL_TEST_SCRIPT.md`):** every AC on the VMs in the §22.5 matrix; DA-1 to DA-4 (high contrast and text size are system settings, so agents never change them); the carried-over checks below; code signing with the organization's certificate (§25.2, FUNCTIONAL_SPEC §19 question 2).
 
 **Carried over from earlier phases (human checks, each must pass here):**
 - Phase 2: the elevated scan of a real C: is within 10% of used space.
@@ -5377,15 +5462,18 @@ Replace the timestamp URL with your CA's server. Signing is required for WDAC/Ap
 
 ### 25.3 Deployment
 - **Install location:** `C:\Program Files\Storage Pilot\StoragePilot.exe`, plus a Start menu shortcut "Storage Pilot".
-- **Installer:** choose one (open question in the functional spec §19):
-  - an MSI built with WiX Toolset (check the current WiX licensing terms for commercial use before adopting it), or
-  - an Intune Win32 / ConfigMgr / Patch My PC custom app that copies the exe and creates the shortcut with a small install script.
+- **Installer (decided in Phase 10):** an Intune Win32 / ConfigMgr / Patch My PC custom app built from two PowerShell scripts. No MSI in v1.
+  - `deploy/Install-StoragePilot.ps1`: `#Requires -Version 5.1` and `#Requires -RunAsAdministrator`; parameter `[string]$SourceExe = (Join-Path $PSScriptRoot 'StoragePilot.exe')`. Program Files is `$env:ProgramW6432` when set, else `$env:ProgramFiles` (Intune's agent can run scripts as a 32-bit process, where `$env:ProgramFiles` is the x86 folder). Creates `<Program Files>\Storage Pilot`, copies the exe there as `StoragePilot.exe` (overwrite), and creates `$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Storage Pilot.lnk` with `WScript.Shell` (`TargetPath` = the installed exe, `WorkingDirectory` = its folder, `Description` = "See what fills your C: drive and clean it up safely"). Exit 0 on success; on any error, `Write-Error` the message and exit 1. It writes nothing else.
+  - `deploy/Uninstall-StoragePilot.ps1`: the same `#Requires` lines and Program Files rule. Removes **only** the shortcut, `<Program Files>\Storage Pilot\StoragePilot.exe`, and then that folder **if it is empty**, each with `Remove-Item -LiteralPath` after a `Test-Path -LiteralPath`. A missing item is not an error. If the exe is in use, `Write-Error` "Close Storage Pilot and run the uninstall again." and exit 1. Exit 0 otherwise.
+  - **DO NOT** stop or kill a running Storage Pilot, use `-Recurse` on any folder, or touch `%ProgramData%\StoragePilot` or `%LOCALAPPDATA%\StoragePilot` in either script.
+  - Detection rule for all three tools: the file `<Program Files>\Storage Pilot\StoragePilot.exe` exists with file version ≥ the packaged version.
+- **Deployment notes:** `docs/DEPLOYMENT.md`, for IT. Headings: What gets installed; Requirements (Windows 11 x64 or ARM64, no .NET install, standard users can run it, `asInvoker`); Packaging (Intune Win32 with the Microsoft Win32 Content Prep Tool: install command `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Install-StoragePilot.ps1`, uninstall command likewise, install behavior System, detection rule; ConfigMgr application with a script installer and the same detection; Patch My PC custom app with the same scripts and `assets/icons/StoragePilot-512.png` as the logo); Uninstall (what is left: the audit folder); Policy (the §19.1 table: value, type, default, effect; note that ADMX templates come in v1.1); Command line (§21.3 arguments and exit codes, that nothing is written to a console, and the example remediation script); Logs and audit records (the `AppPaths` folders from §20.1); Code signing (§25.2, a release blocker; WDAC/AppLocker); Network (none, ever: NFR-06).
 - **Icons (§3.9):** a setup exe, if there is one, uses `assets/icons/StoragePilot-Setup.ico`. The Start menu shortcut and the Apps entry use the exe's own icon (WiX: point `ARPPRODUCTICON` at `StoragePilot.exe`). Intune, ConfigMgr Software Center and Patch My PC use `assets/icons/StoragePilot-512.png` as the app logo.
 - **Uninstall** removes the exe and shortcut only. It leaves `%ProgramData%\StoragePilot\Audit` for IT records.
 - No services, scheduled tasks, drivers or shell extensions are installed in v1.
 
 ### 25.4 Third-party notices
-Embed `THIRD-PARTY-NOTICES.txt` in the App (shown in Settings › About) listing: CommunityToolkit.Mvvm (MIT), Microsoft.Extensions.DependencyInjection (MIT), System.Management (MIT), System.ServiceProcess.ServiceController (MIT), Serilog (Apache-2.0), Serilog.Sinks.File (Apache-2.0). Credit the published algorithms (Bruls et al. 2000; van Wijk and van de Wetering 1999) and note that the UI concept is inspired by WinDirStat, with **no** WinDirStat code included.
+Embed `src/StoragePilot.App/THIRD-PARTY-NOTICES.txt` in the App (§3.4; shown in Settings › About) listing: CommunityToolkit.Mvvm (MIT), Microsoft.Extensions.DependencyInjection (MIT), System.Management (MIT), System.ServiceProcess.ServiceController (MIT), Serilog (Apache-2.0), Serilog.Sinks.File (Apache-2.0). Credit the published algorithms (Bruls et al. 2000; van Wijk and van de Wetering 1999) and note that the UI concept is inspired by WinDirStat, with **no** WinDirStat code included.
 
 ### 25.5 Release checklist
 - [ ] All tests pass on a clean clone (`dotnet test -c Release`).
