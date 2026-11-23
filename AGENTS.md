@@ -14,7 +14,7 @@ Storage Pilot is a Windows 11-only WPF app (.NET 10) that shows what fills the C
 If this file and the technical spec disagree, **the technical spec wins**. Tell the human about the conflict.
 
 ## Current phase
-**Current phase: 7 (Safety guard and user cleanup)**. See TECHNICAL_SPEC §23. Do not start Phase 8 until Phase 7 is marked done.
+**Current phase: 8 (Elevation and machine cleanup)**. See TECHNICAL_SPEC §23. Do not start Phase 9 until Phase 8 is marked done.
 
 | Phase | Name | Status |
 |---|---|---|
@@ -25,7 +25,7 @@ If this file and the technical spec disagree, **the technical spec wins**. Tell 
 | 4 | Treemap core | done (human checked the inspection BMP) |
 | 5 | App shell, Home, Scan, Explore | done (human ran the §23 manual checks) |
 | 6 | Rules and reclaim plan (read-only) | done (human checked the plan against Explore) |
-| 7 | Safety guard and user cleanup | not started |
+| 7 | Safety guard and user cleanup | done (J1 diff passed in a throwaway Windows container via `tests/manual/Run-J1InContainer.ps1`; the human ran the real Clean flow and checked the screens) |
 | 8 | Elevation and machine cleanup | not started |
 | 9 | Policy, reports, history, CLI | not started |
 | 10 | Hardening and release | not started |
