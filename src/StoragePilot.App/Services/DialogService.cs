@@ -49,6 +49,18 @@ public sealed class DialogService
         return accepted == true ? dialog.FileName : null;
     }
 
+    /// <summary>Folder picker owned by the main window (§18.4.1). Returns the chosen folder, or null when cancelled.</summary>
+    public string? AskFolder()
+    {
+        var dialog = new Microsoft.Win32.OpenFolderDialog
+        {
+            Title = "Choose a folder to exclude",
+            Multiselect = false,
+        };
+        bool? accepted = dialog.ShowDialog(Application.Current?.MainWindow);
+        return accepted == true ? dialog.FolderName : null;
+    }
+
     private static void Show(string message, MessageBoxButton buttons, MessageBoxImage icon)
     {
         ShowWithTitle(message, "Storage Pilot", buttons, icon);

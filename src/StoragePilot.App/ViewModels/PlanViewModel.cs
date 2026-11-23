@@ -58,6 +58,9 @@ public sealed partial class PlanViewModel : ObservableObject, INavigationAware
 
     [ObservableProperty] private string _totalSelectedText = "0 bytes";
 
+    /// <summary>"Selected: " in words for screen readers (§18.8 Phase 10 pass).</summary>
+    [ObservableProperty] private string _totalSelectedSpeechText = "Selected: 0 bytes";
+
     [ObservableProperty] private string _projectedFreeText = string.Empty;
 
     [ObservableProperty] private bool _hasUnknownSelected;
@@ -166,6 +169,7 @@ public sealed partial class PlanViewModel : ObservableObject, INavigationAware
         CleanCommand.NotifyCanExecuteChanged();
 
         TotalSelectedText = SizeFormatter.Format(selected);
+        TotalSelectedSpeechText = "Selected: " + SizeFormatter.FormatForSpeech(selected);
         ProjectedFreeText = SizeFormatter.Format((_state.Volume?.FreeBytes ?? 0) + selected);
         HasUnknownSelected = unknown;
         RecycleBinFootnote = recycleBin > 0

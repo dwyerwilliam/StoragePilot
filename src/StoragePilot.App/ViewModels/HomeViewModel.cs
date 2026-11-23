@@ -41,6 +41,9 @@ public sealed partial class HomeViewModel : ObservableObject, INavigationAware
     [ObservableProperty] private string _healthText = "";
     [ObservableProperty] private long _totalBytes;
     [ObservableProperty] private long _freeBytes;
+
+    /// <summary>"12.4 gigabytes free of 256 gigabytes" for screen readers (§18.8 Phase 10 pass).</summary>
+    [ObservableProperty] private string _driveSpeechText = string.Empty;
     [ObservableProperty] private string _accountText = "";
     [ObservableProperty] private bool _isDetecting = true;
 
@@ -81,6 +84,7 @@ public sealed partial class HomeViewModel : ObservableObject, INavigationAware
             {
                 TotalBytes = volume.TotalBytes;
                 FreeBytes = volume.FreeBytes;
+                DriveSpeechText = SizeFormatter.FormatForSpeech(FreeBytes) + " free of " + SizeFormatter.FormatForSpeech(TotalBytes);
                 Health = ComputeHealth(volume, _policy);
                 HealthText = Health switch
                 {

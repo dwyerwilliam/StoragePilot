@@ -23,6 +23,7 @@
         <StackPanel Margin="24">
             <TextBlock Text="Results" Style="{StaticResource PageTitle}"/>
             <TextBlock Text="{Binding HeadlineText}" Style="{StaticResource SectionTitle}" Margin="0,8,0,0" TextWrapping="Wrap"
+                       AutomationProperties.Name="{Binding HeadlineSpeechText}"
                        AutomationProperties.LiveSetting="Polite"/>
 
             <StackPanel Margin="0,12,0,0">

@@ -41,7 +41,8 @@
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <Border Margin="0,0,6,4" Padding="6,2" CornerRadius="4" BorderThickness="1"
-                                            BorderBrush="{DynamicResource SP.CardBorderBrush}">
+                                            BorderBrush="{DynamicResource SP.CardBorderBrush}"
+                                            AutomationProperties.Name="{Binding}">
                                         <TextBlock Text="{Binding}" Style="{StaticResource Caption}"/>
                                     </Border>
                                 </DataTemplate>
@@ -51,7 +52,8 @@
                     </StackPanel>
 
                     <StackPanel Grid.Column="2" Margin="12,0,12,0" HorizontalAlignment="Right">
-                        <TextBlock Text="{Binding SizeText}" FontWeight="SemiBold" HorizontalAlignment="Right"/>
+                        <TextBlock Text="{Binding SizeText}" FontWeight="SemiBold" HorizontalAlignment="Right"
+                                   AutomationProperties.Name="{Binding SizeSpeechText}"/>
                         <TextBlock Text="{Binding ItemCountText}" Style="{StaticResource Caption}" HorizontalAlignment="Right"/>
                     </StackPanel>
 
@@ -64,6 +66,9 @@
             </Border>
         </DataTemplate>
     </UserControl.Resources>
+    <UserControl.InputBindings>
+        <KeyBinding Key="Escape" Command="{Binding CloseDetailsCommand}"/>
+    </UserControl.InputBindings>
 
     <Grid>
         <Grid.ColumnDefinitions>
@@ -75,7 +80,8 @@
             <StackPanel DockPanel.Dock="Top">
                 <TextBlock Text="Clean up" Style="{StaticResource PageTitle}"/>
                 <TextBlock Style="{StaticResource Body}" Margin="0,4,0,0"
-                           Text="{Binding TotalSelectedText, StringFormat='Selected: {0}'}"/>
+                           Text="{Binding TotalSelectedText, StringFormat='Selected: {0}'}"
+                           AutomationProperties.Name="{Binding TotalSelectedSpeechText}"/>
                 <TextBlock Style="{StaticResource Caption}"
                            Text="{Binding ProjectedFreeText, StringFormat='Free space after cleaning: {0}'}"/>
                 <TextBlock Style="{StaticResource Caption}" Text="+ more: some sizes are unknown"

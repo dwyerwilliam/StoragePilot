@@ -55,6 +55,30 @@
                          AutomationProperties.Name="Search names" ToolTip="Search names (Ctrl+F)"/>
                 <ToggleButton Content="Color by file type" Padding="8,4" Margin="0,0,8,0"
                               IsChecked="{Binding IsFileTypeColor}"/>
+                <ToggleButton x:Name="LegendButton" Content="Legend" Padding="8,4" Margin="0,0,8,0"
+                              AutomationProperties.Name="Show the treemap colors"
+                              Visibility="{Binding IsLegendAvailable, Converter={StaticResource BoolToVis}}"/>
+                <Popup PlacementTarget="{Binding ElementName=LegendButton}" Placement="Bottom" StaysOpen="False"
+                       IsOpen="{Binding IsChecked, ElementName=LegendButton, Mode=TwoWay}">
+                    <Border Background="{DynamicResource SP.CardBrush}" BorderBrush="{DynamicResource SP.CardBorderBrush}"
+                            BorderThickness="1" CornerRadius="8" Padding="12">
+                        <StackPanel>
+                            <TextBlock Text="Treemap colors" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                            <ItemsControl ItemsSource="{Binding LegendRows}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Orientation="Horizontal" Margin="0,2">
+                                            <Rectangle Width="14" Height="14" Fill="{Binding ColorHex}"
+                                                       Stroke="{DynamicResource SP.CardBorderBrush}" StrokeThickness="1"
+                                                       VerticalAlignment="Center"/>
+                                            <TextBlock Text="{Binding Label}" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+                </Popup>
                 <CheckBox Content="Free space" Margin="0,0,8,0" VerticalAlignment="Center"
                           IsChecked="{Binding ShowFreeSpace}"
                           Visibility="{Binding IsAtScanRoot, Converter={StaticResource BoolToVis}}"/>

@@ -35,6 +35,7 @@ public sealed partial class ExploreViewModel : ObservableObject, INavigationAwar
     private ScanResult? _scan;
     private PathSafetyGuard? _manualGuard;
     private CancellationTokenSource? _searchCancellation;
+    private IReadOnlyList<LegendRow> _legendRows = BuildLegend(false);
 
     public ExploreViewModel(AppState state, SelectionService selection, ShellService shell, DialogService dialogs,
                             ThemeService theme, FileTypeDescriptionService descriptions, NavigationService navigation,
@@ -123,6 +124,15 @@ public sealed partial class ExploreViewModel : ObservableObject, INavigationAwar
         set => ColorMode = value ? TreemapColorMode.FileType : TreemapColorMode.Category;
     }
 
+    /// <summary>The Legend button shows only in category mode (§18.6 Legend). In file type mode the swatches are the key.</summary>
+    public bool IsLegendAvailable => !IsFileTypeColor;
+
+    /// <summary>The treemap color legend: the 15 categories, then free space and unknown space (§18.6 Legend).</summary>
+    public IReadOnlyList<LegendRow> LegendRows => _legendRows;
+
+    /// <summary>A legend entry. ColorHex is "#RRGGBB".</summary>
+    public sealed record LegendRow(string Label, string ColorHex);
+
     partial void OnTreemapRootChanged(DirectoryNode? value)
     {
         RebuildBreadcrumbs(value);
@@ -135,6 +145,35 @@ public sealed partial class ExploreViewModel : ObservableObject, INavigationAwar
     partial void OnColorModeChanged(TreemapColorMode value)
     {
         OnPropertyChanged(nameof(IsFileTypeColor));
+        OnPropertyChanged(nameof(IsLegendAvailable));
+    }
+
+    partial void OnIsDarkThemeChanged(bool value)
+    {
+        _legendRows = BuildLegend(value);
+        OnPropertyChanged(nameof(LegendRows));
+    }
+
+    private static IReadOnlyList<LegendRow> BuildLegend(bool dark)
+    {
+        Category[] order =
+        [
+            Category.WindowsSystem, Category.Applications, Category.ManagedContent, Category.CachesTemp,
+            Category.UpgradeLeftovers, Category.UserDocuments, Category.Media, Category.InstallersArchives,
+            Category.CloudSync, Category.MailData, Category.VirtualDisks, Category.Developer,
+            Category.AppData, Category.SystemFiles, Category.Other,
+        ];
+
+        var rows = new List<LegendRow>(order.Length + 2);
+        foreach (Category category in order)
+        {
+            rows.Add(new LegendRow(ColorPalette.LegendLabel(category), $"#{ColorPalette.ForCategory(category):X6}"));
+        }
+
+        uint free = dark ? ColorPalette.FreeSpaceDark : ColorPalette.FreeSpaceLight;
+        rows.Add(new LegendRow("Free space", $"#{free:X6}"));
+        rows.Add(new LegendRow("Unknown space", $"#{ColorPalette.Unaccounted:X6}"));
+        return rows;
     }
 
     partial void OnShowFreeSpaceChanged(bool value)

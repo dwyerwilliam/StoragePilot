@@ -55,6 +55,9 @@ public sealed partial class ResultsViewModel : ObservableObject, INavigationAwar
 
     [ObservableProperty] private string _headlineText = string.Empty;
 
+    /// <summary>HeadlineText in words for screen readers (§18.8 Phase 10 pass).</summary>
+    [ObservableProperty] private string _headlineSpeechText = string.Empty;
+
     [ObservableProperty] private long _totalBytes;
 
     [ObservableProperty] private long _beforeFreeBytes;
@@ -84,6 +87,7 @@ public sealed partial class ResultsViewModel : ObservableObject, INavigationAwar
         if (last is null)
         {
             HeadlineText = "Scan your PC to see what can be cleaned.";
+            HeadlineSpeechText = HeadlineText;
             ShowItHandoff = false;
             ShowHelpdesk = false;
             ShowEmptyRecycleBin = false;
@@ -92,6 +96,7 @@ public sealed partial class ResultsViewModel : ObservableObject, INavigationAwar
 
         long freed = last.MeasuredBytesFreed;
         HeadlineText = freed > 0 ? $"You freed {SizeFormatter.Format(freed)}." : "No space was freed.";
+        HeadlineSpeechText = freed > 0 ? $"You freed {SizeFormatter.FormatForSpeech(freed)}." : "No space was freed.";
         TotalBytes = _state.Volume?.TotalBytes ?? 0;
         BeforeFreeBytes = last.FreeBytesBefore;
         AfterFreeBytes = last.FreeBytesAfter;

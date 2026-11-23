@@ -129,6 +129,26 @@ public sealed class FindingViewModel : ObservableObject
         }
     }
 
+    /// <summary>SizeText in words for screen readers (§18.8 Phase 10 pass).</summary>
+    public string SizeSpeechText
+    {
+        get
+        {
+            if (Finding.Confidence == SizeConfidence.Unknown)
+            {
+                return "Size unknown";
+            }
+
+            string prefix = Finding.Confidence == SizeConfidence.Approximate ? "about " : string.Empty;
+            if (IsPartlySelected)
+            {
+                return prefix + SizeFormatter.FormatForSpeech(SelectedBytes) + " of " + SizeFormatter.FormatForSpeech(Finding.EstimatedBytes);
+            }
+
+            return prefix + SizeFormatter.FormatForSpeech(Finding.EstimatedBytes);
+        }
+    }
+
     /// <summary>"{total} items", or "{selected} of {total} items" while a per-item row is partly selected.</summary>
     public string ItemCountText
     {
@@ -312,6 +332,7 @@ public sealed class FindingViewModel : ObservableObject
         OnPropertyChanged(nameof(CheckState));
         OnPropertyChanged(nameof(IsSelected));
         OnPropertyChanged(nameof(SizeText));
+        OnPropertyChanged(nameof(SizeSpeechText));
         OnPropertyChanged(nameof(ItemCountText));
         _onSelectionChanged();
     }

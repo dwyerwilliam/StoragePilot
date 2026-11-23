@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -209,6 +210,7 @@ public partial class TreemapView : UserControl
             ? new HighlightColorProvider(baseColors, (ushort)highlight)
             : baseColors;
 
+        var timer = Stopwatch.StartNew();
         TreemapResult result;
         try
         {
@@ -234,6 +236,7 @@ public partial class TreemapView : UserControl
         TreemapImage.Source = _bitmap;
         _result = result;
         UpdateSelectionOverlay();
+        Log.Information("Treemap drawn in {Ms} ms at {Width}x{Height}", timer.ElapsedMilliseconds, width, height);
     }
 
     private void ClearImage()

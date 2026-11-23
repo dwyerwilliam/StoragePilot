@@ -113,6 +113,12 @@ public partial class ExploreView : UserControl
             SearchBox.SelectAll();
             e.Handled = true;
         }
+        else if (e.Key == Key.Escape && LegendButton.IsChecked == true)
+        {
+            // Esc closes the legend popup first (§18.8 Phase 10 pass).
+            LegendButton.IsChecked = false;
+            e.Handled = true;
+        }
     }
 
     private void FocusNextPane()

@@ -1,4 +1,5 @@
-﻿using CommunityToolkit.Mvvm.ComponentModel;
+﻿using System.Diagnostics;
+using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Serilog;
 using StoragePilot.App.Services;
@@ -71,6 +72,12 @@ public sealed partial class ScanViewModel : ObservableObject, INavigationAware
 
             _state.Scan = result;
             _state.Volume = result.Volume;
+
+            using Process self = Process.GetCurrentProcess();
+            long peakMb = self.PeakWorkingSet64 / (1024 * 1024);
+            _log.Information(
+                "Scan finished in {Seconds:F1} s: {Files} files, {Folders} folders, elevated {Elevated}, peak working set {PeakMb} MB",
+                result.Duration.TotalSeconds, result.FilesScanned, result.DirectoriesScanned, result.WasElevated, peakMb);
 
             // §18.6: evaluate the rules, then show the Plan.
             EnvironmentInfo env = _state.Environment

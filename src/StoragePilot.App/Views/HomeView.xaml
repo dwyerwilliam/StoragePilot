@@ -10,7 +10,8 @@
             <Border Style="{StaticResource Card}">
                 <StackPanel>
                     <TextBlock Text="Your system drive" Style="{StaticResource SectionTitle}"/>
-                    <ctl:DriveUsageBar TotalBytes="{Binding TotalBytes}" FreeBytes="{Binding FreeBytes}"/>
+                    <ctl:DriveUsageBar TotalBytes="{Binding TotalBytes}" FreeBytes="{Binding FreeBytes}"
+                                       AutomationProperties.Name="{Binding DriveSpeechText}"/>
                     <TextBlock Text="{Binding HealthText}" Style="{StaticResource Body}" Margin="0,8,0,0"/>
                 </StackPanel>
             </Border>

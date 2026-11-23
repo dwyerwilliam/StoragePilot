@@ -1,10 +1,13 @@
 ﻿using System.IO;
 using System.Collections.ObjectModel;
 using System.Globalization;
+using System.Reflection;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Serilog;
 using StoragePilot.App.Services;
+using StoragePilot.Core.Logging;
+using StoragePilot.Core.Policy;
 using StoragePilot.Core.Rules;
 using StoragePilot.Core.Safety;
 
@@ -13,20 +16,37 @@ namespace StoragePilot.App.ViewModels;
 /// <summary>Settings page (SCR-09). Theme, exclusions, minimum ages, large-file threshold and personal-files mode.</summary>
 public sealed partial class SettingsViewModel : ObservableObject, INavigationAware
 {
+    private const string NoticesResourceName = "StoragePilot.App.THIRD-PARTY-NOTICES.txt";
+    private const string NoticesUnavailable = "The notices could not be loaded.";
+
     private readonly SettingsService _settings;
     private readonly ThemeService _theme;
     private readonly DialogService _dialogs;
+    private readonly ShellService _shell;
     private readonly ILogger _log;
     private readonly RuleCatalog _catalog;
     private bool _loading;
 
-    public SettingsViewModel(SettingsService settings, ThemeService theme, DialogService dialogs, RuleCatalog catalog, ILogger log)
+    public SettingsViewModel(
+        SettingsService settings,
+        ThemeService theme,
+        DialogService dialogs,
+        ShellService shell,
+        RuleCatalog catalog,
+        PolicySettings policy,
+        ILogger log)
     {
         _settings = settings;
         _theme = theme;
         _dialogs = dialogs;
+        _shell = shell;
         _catalog = catalog;
         _log = log;
+
+        VersionText = ComputeVersionText();
+        BuildDateText = ComputeBuildDateText();
+        PolicyText = policy.IsManaged ? "Managed by your organization" : "No organization policy is set.";
+        NoticesText = LoadNotices();
 
         ThemeOptions =
         [
@@ -84,6 +104,20 @@ public sealed partial class SettingsViewModel : ObservableObject, INavigationAwa
 
     [ObservableProperty] private string _message = string.Empty;
 
+    [ObservableProperty] private bool _showNothingFound;
+
+    /// <summary>"Version 1.0.0 (e4896cf)", or "Version unknown" (About card).</summary>
+    public string VersionText { get; }
+
+    /// <summary>"Built 2026-11-23", or "Build date unknown" (About card).</summary>
+    public string BuildDateText { get; }
+
+    /// <summary>Managed or not only. Never shows a policy value (About card).</summary>
+    public string PolicyText { get; }
+
+    /// <summary>The embedded third-party notices (About card, read-only).</summary>
+    public string NoticesText { get; }
+
     public Task OnNavigatedToAsync()
     {
         LoadFromSettings();
@@ -96,6 +130,33 @@ public sealed partial class SettingsViewModel : ObservableObject, INavigationAwa
         {
             Save();
         }
+    }
+
+    partial void OnShowNothingFoundChanged(bool value)
+    {
+        if (!_loading)
+        {
+            Save();
+        }
+    }
+
+    [RelayCommand]
+    private void BrowseExclusion()
+    {
+        string? folder = _dialogs.AskFolder();
+        if (folder is null)
+        {
+            return;
+        }
+
+        NewExclusion = folder;
+        AddExclusion();
+    }
+
+    [RelayCommand]
+    private void OpenLogFolder()
+    {
+        _shell.OpenFolder(AppPaths.UserLogs);
     }
 
     [RelayCommand]
@@ -153,6 +214,7 @@ public sealed partial class SettingsViewModel : ObservableObject, INavigationAwa
             SelectedLargeFile = LargeFileOptions
                 .OrderBy(option => Math.Abs(option.Bytes - current.LargeFileThresholdBytes))
                 .First();
+            ShowNothingFound = current.ShowNothingFound;
 
             foreach (AgeLimitRow row in AgeRows)
             {
@@ -182,6 +244,7 @@ public sealed partial class SettingsViewModel : ObservableObject, INavigationAwa
                 Exclusions = Exclusions.ToList(),
                 PersonalFilesMode = SelectedPersonalFiles?.Value ?? DeleteMode.RecycleBin,
                 LargeFileThresholdBytes = SelectedLargeFile?.Bytes ?? _settings.Current.LargeFileThresholdBytes,
+                ShowNothingFound = ShowNothingFound,
             };
 
             _settings.Save(updated);
@@ -264,6 +327,61 @@ public sealed partial class SettingsViewModel : ObservableObject, INavigationAwa
         {
             _log.Error(ex, "Could not save age limits");
             _dialogs.ShowError("Storage Pilot could not save your settings. Details are in the log file.");
+        }
+    }
+
+    private static string ComputeVersionText()
+    {
+        string? informational = typeof(SettingsViewModel).Assembly
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        if (string.IsNullOrWhiteSpace(informational))
+        {
+            return "Version unknown";
+        }
+
+        // The SDK appends "+<commit id>". Show the version, then the first 7 characters of the commit.
+        int plus = informational.IndexOf('+', StringComparison.Ordinal);
+        if (plus < 0)
+        {
+            return "Version " + informational;
+        }
+
+        string version = informational[..plus];
+        string commit = informational[(plus + 1)..];
+        if (commit.Length == 0)
+        {
+            return "Version " + version;
+        }
+
+        return "Version " + version + " (" + commit[..Math.Min(7, commit.Length)] + ")";
+    }
+
+    private static string ComputeBuildDateText()
+    {
+        string? date = typeof(SettingsViewModel).Assembly
+            .GetCustomAttributes<AssemblyMetadataAttribute>()
+            .FirstOrDefault(attribute => attribute.Key == "BuildDate")?.Value;
+        return string.IsNullOrWhiteSpace(date) ? "Build date unknown" : "Built " + date;
+    }
+
+    private string LoadNotices()
+    {
+        try
+        {
+            using Stream? stream = typeof(SettingsViewModel).Assembly.GetManifestResourceStream(NoticesResourceName);
+            if (stream is null)
+            {
+                _log.Warning("The embedded resource {Name} is missing", NoticesResourceName);
+                return NoticesUnavailable;
+            }
+
+            using var reader = new StreamReader(stream);
+            return reader.ReadToEnd();
+        }
+        catch (IOException ex)
+        {
+            _log.Warning(ex, "The third-party notices could not be read");
+            return NoticesUnavailable;
         }
     }
 

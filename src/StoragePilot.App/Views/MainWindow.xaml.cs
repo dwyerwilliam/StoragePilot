@@ -1,4 +1,6 @@
-﻿using System.Windows;
+﻿using System.Diagnostics;
+using System.Windows;
+using Serilog;
 using StoragePilot.App.ViewModels;
 
 namespace StoragePilot.App.Views;
@@ -6,9 +8,26 @@ namespace StoragePilot.App.Views;
 /// <summary>Main window. Pure view glue: it remembers the window placement when it closes.</summary>
 public partial class MainWindow : Window
 {
+    private bool _firstRenderLogged;
+
     public MainWindow()
     {
         InitializeComponent();
+    }
+
+    /// <summary>Logs the startup time once, at the first ContentRendered (§22.6).</summary>
+    protected override void OnContentRendered(EventArgs e)
+    {
+        base.OnContentRendered(e);
+        if (_firstRenderLogged)
+        {
+            return;
+        }
+
+        _firstRenderLogged = true;
+        using Process self = Process.GetCurrentProcess();
+        double ms = (DateTime.UtcNow - self.StartTime.ToUniversalTime()).TotalMilliseconds;
+        Log.Information("Home shown {Ms:F0} ms after the process started", ms);
     }
 
     protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
