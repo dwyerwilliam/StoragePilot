@@ -28,10 +28,7 @@ try {
     $targetExe = Join-Path $installDir 'StoragePilot.exe'
     $shortcutPath = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\Storage Pilot.lnk'
 
-    if (Test-Path -LiteralPath $shortcutPath) {
-        Remove-Item -LiteralPath $shortcutPath -Force
-    }
-
+    # The exe first: if it is in use, nothing is removed and the install stays complete.
     if (Test-Path -LiteralPath $targetExe -PathType Leaf) {
         try {
             Remove-Item -LiteralPath $targetExe -Force
@@ -40,6 +37,10 @@ try {
             Write-Error -ErrorAction Continue -Message 'Close Storage Pilot and run the uninstall again.'
             exit 1
         }
+    }
+
+    if (Test-Path -LiteralPath $shortcutPath) {
+        Remove-Item -LiteralPath $shortcutPath -Force
     }
 
     if (Test-Path -LiteralPath $installDir -PathType Container) {

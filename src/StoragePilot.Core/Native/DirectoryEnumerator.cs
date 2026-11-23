@@ -15,7 +15,9 @@ internal static class DirectoryEnumerator
     /// <param name="path">Normalized Win32 path, e.g. "C:\Users". NOT prefixed.</param>
     /// <param name="buffer">Reusable buffer of exactly BufferSize bytes, one per thread.</param>
     /// <param name="results">Cleared, then filled with entries (never "." or "..").</param>
-    public static EnumStatus Enumerate(string path, byte[] buffer, List<RawEntry> results, out int win32Error)
+    /// <param name="names">Phase 10: the scan's NamePool (§8.3), so equal names share one string. Null = a new string per entry.</param>
+    public static EnumStatus Enumerate(string path, byte[] buffer, List<RawEntry> results, out int win32Error,
+                                       Scanning.NamePool? names = null)
     {
         results.Clear();
         using SafeFileHandle handle = NativeMethods.CreateFileW(
@@ -47,7 +49,7 @@ internal static class DirectoryEnumerator
                 return MapError(win32Error);
             }
 
-            ParseBuffer(buffer, results);
+            ParseBuffer(buffer, results, names);
         }
     }
 
@@ -78,7 +80,7 @@ internal static class DirectoryEnumerator
         return BinaryPrimitives.ReadUInt32LittleEndian(info.AsSpan(4));
     }
 
-    private static void ParseBuffer(byte[] buffer, List<RawEntry> results)
+    private static void ParseBuffer(byte[] buffer, List<RawEntry> results, Scanning.NamePool? names)
     {
         ReadOnlySpan<byte> all = buffer;
         int offset = 0;
@@ -94,7 +96,8 @@ internal static class DirectoryEnumerator
             int nameBytes = (int)BinaryPrimitives.ReadUInt32LittleEndian(e.Slice(60));
             uint eaSize = BinaryPrimitives.ReadUInt32LittleEndian(e.Slice(64));
             long fileId = BinaryPrimitives.ReadInt64LittleEndian(e.Slice(96));
-            string name = new string(MemoryMarshal.Cast<byte, char>(e.Slice(104, nameBytes)));
+            ReadOnlySpan<char> chars = MemoryMarshal.Cast<byte, char>(e.Slice(104, nameBytes));
+            string name = names is null ? new string(chars) : names.Get(chars);
 
             if (name != "." && name != "..")
             {

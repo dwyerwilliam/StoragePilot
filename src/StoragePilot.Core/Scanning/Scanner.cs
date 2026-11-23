@@ -33,6 +33,7 @@ public sealed class Scanner
         var channel = Channel.CreateUnbounded<DirectoryNode>(
             new UnboundedChannelOptions { SingleReader = false, SingleWriter = false });
         channel.Writer.TryWrite(root);
+        var names = new NamePool();   // Phase 10: one per scan, shared by the workers, dropped after the scan
 
         using var progressCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         Task progressTask = ReportProgressLoopAsync(counters, volumeBefore.UsedBytes, stopwatch, progress, progressCts.Token);
@@ -40,7 +41,7 @@ public sealed class Scanner
         var workers = new Task[options.WorkerCount];
         for (int i = 0; i < workers.Length; i++)
         {
-            workers[i] = Task.Run(() => WorkerLoopAsync(channel, counters, extensions, cancellationToken), cancellationToken);
+            workers[i] = Task.Run(() => WorkerLoopAsync(channel, counters, extensions, names, cancellationToken), cancellationToken);
         }
 
         try
@@ -171,7 +172,7 @@ public sealed class Scanner
     }
 
     private async Task WorkerLoopAsync(Channel<DirectoryNode> channel, ScanCounters counters,
-                                       ExtensionTable extensions, CancellationToken cancellationToken)
+                                       ExtensionTable extensions, NamePool names, CancellationToken cancellationToken)
     {
         byte[] buffer = new byte[DirectoryEnumerator.BufferSize];   // one per worker, reused
         var entries = new List<RawEntry>(512);
@@ -181,7 +182,7 @@ public sealed class Scanner
         {
             try
             {
-                ProcessDirectory(dir, buffer, entries, files, channel.Writer, counters, extensions);
+                ProcessDirectory(dir, buffer, entries, files, channel.Writer, counters, extensions, names);
             }
             catch (Exception ex) // boundary: one bad directory must never stop the scan (G-20: logged)
             {
@@ -201,12 +202,13 @@ public sealed class Scanner
     }
 
     private void ProcessDirectory(DirectoryNode dir, byte[] buffer, List<RawEntry> entries, List<FileRecord> files,
-                                  ChannelWriter<DirectoryNode> writer, ScanCounters counters, ExtensionTable extensions)
+                                  ChannelWriter<DirectoryNode> writer, ScanCounters counters, ExtensionTable extensions,
+                                  NamePool names)
     {
         string path = dir.GetFullPath();
         counters.CurrentPath = path;
 
-        EnumStatus status = DirectoryEnumerator.Enumerate(path, buffer, entries, out int error);
+        EnumStatus status = DirectoryEnumerator.Enumerate(path, buffer, entries, out int error, names);
         if (status != EnumStatus.Ok)
         {
             switch (status)
