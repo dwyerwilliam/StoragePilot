@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
+  <!-- Storage Pilot app icon, simplified for 16 and 20 px. Shapes sit on whole pixels. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2356ff"/>
+      <stop offset="1" stop-color="#0526c2"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="16" height="16" rx="3.5" fill="url(#tile)"/>
+  <!-- top face with treemap -->
+  <rect x="2" y="3" width="12" height="7" fill="#202328"/>
+  <rect x="3" y="4" width="4" height="5" fill="#5a88d4"/>
+  <rect x="8" y="4" width="5" height="2" fill="#9d6bd6"/>
+  <rect x="8" y="7" width="2" height="2" fill="#33bcb9"/>
+  <rect x="11" y="7" width="2" height="2" fill="#ecc544"/>
+  <!-- rim and front face -->
+  <rect x="2" y="10" width="12" height="1" fill="#9aa1ab"/>
+  <rect x="2" y="11" width="12" height="2" fill="#111215"/>
+  <rect x="10" y="11" width="3" height="1" fill="#7fe0ff"/>
+</svg>

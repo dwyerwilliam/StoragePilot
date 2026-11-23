@@ -5,6 +5,7 @@
     <RootNamespace>StoragePilot.App</RootNamespace>
     <AssemblyName>StoragePilot</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Resources\StoragePilot.ico</ApplicationIcon>
     <StartupObject>StoragePilot.App.Program</StartupObject>
   </PropertyGroup>
   <ItemGroup>

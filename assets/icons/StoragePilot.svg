@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- Storage Pilot app icon, master art. Used for icon sizes 40 px and up.
+       A graphite drive seen from the front left, with a cushion treemap on its top face
+       (category colors from TECHNICAL_SPEC 9) and a glowing activity LED.
+       Drive geometry: width 500, depth 380, height 150; width axis (1,-0.2), depth axis (-0.5,-0.42). -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2356ff"/>
+      <stop offset="1" stop-color="#0526c2"/>
+    </linearGradient>
+    <radialGradient id="tileGlow" cx="0.5" cy="0.42" r="0.5">
+      <stop offset="0" stop-color="#6d93ff" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#6d93ff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="topFace" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#5b6069"/>
+      <stop offset="1" stop-color="#454950"/>
+    </linearGradient>
+    <linearGradient id="frontFace" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#17191d"/>
+      <stop offset="1" stop-color="#3a3e45"/>
+    </linearGradient>
+    <linearGradient id="leftFace" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1e2024"/>
+      <stop offset="1" stop-color="#34373d"/>
+    </linearGradient>
+    <radialGradient id="cushion" cx="0.3" cy="0.75" r="0.95">
+      <stop offset="0" stop-color="#fff" stop-opacity="0.55"/>
+      <stop offset="0.5" stop-color="#fff" stop-opacity="0"/>
+      <stop offset="1" stop-color="#000" stop-opacity="0.35"/>
+    </radialGradient>
+    <filter id="shadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="22"/>
+    </filter>
+    <filter id="glow" x="-200%" y="-400%" width="500%" height="900%">
+      <feGaussianBlur stdDeviation="9"/>
+    </filter>
+  </defs>
+
+  <!-- scale 1.075 about the center: the tile spans 48..976 (about 91% of the canvas) -->
+  <g transform="matrix(1.075 0 0 1.075 -38.4 -38.4)">
+
+  <!-- tile -->
+  <rect x="80" y="80" width="864" height="864" rx="196" fill="url(#tile)"/>
+  <rect x="80" y="80" width="864" height="864" rx="196" fill="url(#tileGlow)"/>
+
+  <!-- shadow under the drive -->
+  <polygon points="357,752 857,652 667,492 167,592" fill="#000a3a" opacity="0.6" filter="url(#shadow)"/>
+
+  <!-- body silhouette (rounded outline) -->
+  <polygon points="167,550.4 357,710 857,610 857,460 667,300.4 167,400.4"
+           fill="#2a2d33" stroke="#1f2227" stroke-width="16" stroke-linejoin="round"/>
+
+  <!-- left face: x = depth, y = height -->
+  <g transform="matrix(-0.5 -0.42 0 -1 357 710)">
+    <rect x="0" y="0" width="380" height="150" fill="url(#leftFace)"/>
+  </g>
+
+  <!-- front face: x = width, y = height -->
+  <g transform="matrix(1 -0.2 0 -1 357 710)">
+    <rect x="0" y="0" width="500" height="150" fill="url(#frontFace)"/>
+    <rect x="18" y="18" width="464" height="114" rx="14" fill="#101114" stroke="#4b5059" stroke-width="2"/>
+    <rect x="40" y="73" width="290" height="4" rx="2" fill="#26292e"/>
+    <rect x="404" y="64" width="54" height="22" rx="11" fill="#38c8ff" filter="url(#glow)"/>
+    <rect x="408" y="67" width="46" height="16" rx="8" fill="#86e3ff"/>
+  </g>
+
+  <!-- top face: x = width, y = depth (0 = front edge) -->
+  <g transform="matrix(1 -0.2 -0.5 -0.42 357 560)">
+    <rect x="0" y="0" width="500" height="380" fill="url(#topFace)"/>
+    <rect x="14" y="24" width="472" height="332" rx="12" fill="#25282d"/>
+    <rect x="24"  y="38"  width="172" height="304" rx="9" fill="#4A78C2"/>
+    <rect x="206" y="196" width="270" height="146" rx="9" fill="#8E5CC4"/>
+    <rect x="206" y="38"  width="134" height="143" rx="9" fill="#2BA6A4"/>
+    <rect x="350" y="108" width="126" height="73"  rx="9" fill="#D9B43A"/>
+    <rect x="350" y="38"  width="58"  height="55"  rx="9" fill="#4FA35A"/>
+    <rect x="418" y="38"  width="58"  height="55"  rx="9" fill="#E07B39"/>
+    <g fill="url(#cushion)">
+      <rect x="24"  y="38"  width="172" height="304" rx="9"/>
+      <rect x="206" y="196" width="270" height="146" rx="9"/>
+      <rect x="206" y="38"  width="134" height="143" rx="9"/>
+      <rect x="350" y="108" width="126" height="73"  rx="9"/>
+      <rect x="350" y="38"  width="58"  height="55"  rx="9"/>
+      <rect x="418" y="38"  width="58"  height="55"  rx="9"/>
+    </g>
+  </g>
+
+  <!-- rim highlights -->
+  <polyline points="357,560 857,460" stroke="#b3b9c3" stroke-width="5" stroke-linecap="round" fill="none" opacity="0.9"/>
+  <polyline points="167,400.4 357,560" stroke="#959ca7" stroke-width="4" stroke-linecap="round" fill="none" opacity="0.85"/>
+  <polyline points="857,460 667,300.4 167,400.4" stroke="#7d848f" stroke-width="3" stroke-linecap="round" fill="none" opacity="0.6"/>
+  </g>
+</svg>
