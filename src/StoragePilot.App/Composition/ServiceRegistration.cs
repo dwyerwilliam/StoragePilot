@@ -29,6 +29,7 @@ public static class ServiceRegistration
         services.AddSingleton<SelectionService>();
         services.AddSingleton<ShellService>();
         services.AddSingleton<FileTypeDescriptionService>();
+        services.AddSingleton<ReportExporter>();
 
         services.AddSingleton<IKnownPaths, SystemKnownPaths>();
         services.AddSingleton<EnvironmentDetector>();

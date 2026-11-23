@@ -91,6 +91,9 @@
                     <Button Content="Clean selected" Padding="12,4" Command="{Binding CleanCommand}"
                             Visibility="{Binding IsCleaningAllowed, Converter={StaticResource BoolToVis}}"
                             ToolTip="Remove the selected items"/>
+                    <Button Content="Export report" Padding="12,4" Margin="8,0,0,0" Command="{Binding ExportReportCommand}"
+                            Visibility="{Binding HasFindings, Converter={StaticResource BoolToVisibility}}"
+                            ToolTip="Save a report of these findings as a web page or JSON"/>
                 </StackPanel>
                 <TextBlock Text="{Binding EmptyText}" Style="{StaticResource Body}" TextWrapping="Wrap"/>
                 <Button Content="Analyze again" Padding="12,4" Margin="0,8,0,0" HorizontalAlignment="Left"

@@ -1,6 +1,4 @@
 using System.Collections.ObjectModel;
-using System.IO;
-using System.Text;
 using System.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -33,13 +31,17 @@ public sealed partial class ResultsViewModel : ObservableObject, INavigationAwar
     private readonly PolicySettings _policy;
     private readonly RecycleBin _recycleBin;
     private readonly ReportBuilder _reports;
+    private readonly ReportExporter _exporter;
+    private readonly SettingsService _settings;
     private readonly ILogger _log;
 
     public ResultsViewModel(AppState state, NavigationService navigation, DialogService dialogs, ShellService shell,
                             CleanupSessionFactory sessions, RuleCatalog catalog, PolicySettings policy, RecycleBin recycleBin,
-                            ReportBuilder reports, ILogger log)
+                            ReportBuilder reports, ReportExporter exporter, SettingsService settings, ILogger log)
     {
         _reports = reports;
+        _exporter = exporter;
+        _settings = settings;
         _state = state;
         _navigation = navigation;
         _dialogs = dialogs;
@@ -57,6 +59,11 @@ public sealed partial class ResultsViewModel : ObservableObject, INavigationAwar
 
     /// <summary>HeadlineText in words for screen readers (§18.8 Phase 10 pass).</summary>
     [ObservableProperty] private string _headlineSpeechText = string.Empty;
+
+    /// <summary>The caption under the headline, shown when the measured gain is far from the expected one.</summary>
+    [ObservableProperty] private string _footnoteText = string.Empty;
+
+    [ObservableProperty] private bool _showFootnote;
 
     [ObservableProperty] private long _totalBytes;
 
@@ -88,6 +95,7 @@ public sealed partial class ResultsViewModel : ObservableObject, INavigationAwar
         {
             HeadlineText = "Scan your PC to see what can be cleaned.";
             HeadlineSpeechText = HeadlineText;
+            ShowFootnote = false;
             ShowItHandoff = false;
             ShowHelpdesk = false;
             ShowEmptyRecycleBin = false;
@@ -95,11 +103,23 @@ public sealed partial class ResultsViewModel : ObservableObject, INavigationAwar
         }
 
         long freed = last.MeasuredBytesFreed;
-        HeadlineText = freed > 0 ? $"You freed {SizeFormatter.Format(freed)}." : "No space was freed.";
-        HeadlineSpeechText = freed > 0 ? $"You freed {SizeFormatter.FormatForSpeech(freed)}." : "No space was freed.";
+        long before = last.FreeBytesBefore;
+        long after = last.FreeBytesAfter;
+        HeadlineText = freed > 0
+            ? $"Free space went from {SizeFormatter.Format(before)} to {SizeFormatter.Format(after)} (+{SizeFormatter.Format(freed)})"
+            : "No space was freed.";
+        HeadlineSpeechText = freed > 0
+            ? $"Free space went from {SizeFormatter.FormatForSpeech(before)} to {SizeFormatter.FormatForSpeech(after)}, plus {SizeFormatter.FormatForSpeech(freed)}"
+            : "No space was freed.";
+
+        // The footnote shows when the measured gain differs from the expected gain by more than 10% (§18.6 Results).
+        long expected = ExpectedFreedBytes(last);
+        FootnoteText = "Other apps also write to C:, so measured results can differ slightly.";
+        ShowFootnote = expected > 0 && Math.Abs(freed - expected) > expected / 10;
+
         TotalBytes = _state.Volume?.TotalBytes ?? 0;
-        BeforeFreeBytes = last.FreeBytesBefore;
-        AfterFreeBytes = last.FreeBytesAfter;
+        BeforeFreeBytes = before;
+        AfterFreeBytes = after;
 
         foreach (ActionResult result in last.Results)
         {
@@ -121,6 +141,29 @@ public sealed partial class ResultsViewModel : ObservableObject, INavigationAwar
         ShowHelpdesk = Uri.TryCreate(_policy.HelpdeskUrl, UriKind.Absolute, out Uri? uri) && uri.Scheme == Uri.UriSchemeHttps;
 
         RefreshRecycleBin();
+    }
+
+    /// <summary>Bytes the cleanup should have freed. Moving files to the Recycle Bin frees no space, so those bytes
+    /// count only when personal files are deleted permanently (§18.6 Results).</summary>
+    private long ExpectedFreedBytes(CleanupSessionResult last)
+    {
+        bool personalPermanent = _settings.Current.PersonalFilesMode == DeleteMode.Permanent;
+        long expected = 0;
+        foreach (ActionResult result in last.Results)
+        {
+            RuleDefinition? rule = _catalog.Find(result.RuleId);
+            if (rule is null)
+            {
+                continue;
+            }
+
+            if (rule.Action.DeleteMode != DeleteMode.RecycleBin || personalPermanent)
+            {
+                expected += result.BytesFreed;
+            }
+        }
+
+        return expected;
     }
 
     /// <summary>Empty Recycle Bin is offered only to the signed-in user, and only when the bin holds something.</summary>
@@ -244,7 +287,7 @@ public sealed partial class ResultsViewModel : ObservableObject, INavigationAwar
         }
     }
 
-    /// <summary>Saves the full report. The chosen extension picks the writer: .json is JSON, anything else is HTML.</summary>
+    /// <summary>Saves the full report through ReportExporter (the .json or .html choice is made there).</summary>
     [RelayCommand]
     private void ExportReport()
     {
@@ -255,26 +298,6 @@ public sealed partial class ResultsViewModel : ObservableObject, INavigationAwar
             return;
         }
 
-        string? path = _dialogs.AskSavePath(
-            $"report-{report.ComputerName}-{DateTime.UtcNow:yyyyMMdd-HHmmss}.html",
-            "Web page (*.html)|*.html|JSON (*.json)|*.json");
-        if (path is null)
-        {
-            return;
-        }
-
-        string text = path.EndsWith(".json", StringComparison.OrdinalIgnoreCase)
-            ? JsonReportWriter.ToJson(report)
-            : HtmlReportWriter.ToHtml(report);
-        try
-        {
-            File.WriteAllText(path, text, new UTF8Encoding(false));
-            _log.Information("The report was exported to {Path}", path);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            _log.Error(ex, "The report could not be written to {Path}", path);
-            _dialogs.ShowError("The report could not be saved. Choose another location.");
-        }
+        _exporter.Export(report);
     }
 }

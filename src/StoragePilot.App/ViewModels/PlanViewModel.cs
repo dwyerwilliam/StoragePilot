@@ -8,6 +8,7 @@ using StoragePilot.Core.Cleanup;
 using StoragePilot.Core.Formatting;
 using StoragePilot.Core.Platform;
 using StoragePilot.Core.Policy;
+using StoragePilot.Core.Reporting;
 using StoragePilot.Core.Rules;
 
 namespace StoragePilot.App.ViewModels;
@@ -22,15 +23,23 @@ public sealed partial class PlanViewModel : ObservableObject, INavigationAware
     private readonly PolicySettings _policy;
     private readonly SettingsService _settings;
     private readonly DialogService _dialogs;
+    private readonly ReportBuilder _reports;
+    private readonly ReportExporter _exporter;
     private readonly ILogger _log;
     private bool _hasSelection;
+
+    /// <summary>The findings list the rows were built from (Phase 10 fix: keeps the user's choices between visits).</summary>
+    private IReadOnlyList<Finding>? _loadedFindings;
+
+    /// <summary>The ShowNothingFound value the rows were built with.</summary>
+    private bool _loadedShowNothingFound;
 
     /// <summary>False when policy turns cleaning off (ReportOnly). The Clean selected button is hidden then (19.2).</summary>
     public bool IsCleaningAllowed => !_policy.ReportOnly;
 
     public PlanViewModel(AppState state, NavigationService navigation, ShellService shell,
                          PreconditionChecker preconditions, PolicySettings policy, SettingsService settings,
-                         DialogService dialogs, ILogger log)
+                         DialogService dialogs, ReportBuilder reports, ReportExporter exporter, ILogger log)
     {
         _state = state;
         _navigation = navigation;
@@ -39,6 +48,8 @@ public sealed partial class PlanViewModel : ObservableObject, INavigationAware
         _policy = policy;
         _settings = settings;
         _dialogs = dialogs;
+        _reports = reports;
+        _exporter = exporter;
         _log = log;
 
         Sections =
@@ -84,13 +95,24 @@ public sealed partial class PlanViewModel : ObservableObject, INavigationAware
                 section.Findings.Clear();
             }
 
+            _loadedFindings = null;
             SelectedFinding = null;
             HasFindings = false;
             RecalculateHeader();
             return Task.CompletedTask;
         }
 
-        Load(_state.Findings);
+        // Rebuild the rows only when the findings or the "show nothing found" setting changed.
+        // Otherwise the user's ticks, the retried statuses and the open details panel are kept (Phase 10 fix).
+        if (!ReferenceEquals(_state.Findings, _loadedFindings)
+            || _settings.Current.ShowNothingFound != _loadedShowNothingFound)
+        {
+            Load(_state.Findings);
+        }
+        else
+        {
+            RecalculateHeader();
+        }
 
         // "Why is this here?" in Explore asks for one finding's details (§18.6).
         if (_state.FocusRuleId is { } ruleId)
@@ -115,6 +137,8 @@ public sealed partial class PlanViewModel : ObservableObject, INavigationAware
         }
 
         bool showNothingFound = _settings.Current.ShowNothingFound;
+        _loadedFindings = findings;
+        _loadedShowNothingFound = showNothingFound;
         int turnedOff = 0;
         foreach (Finding finding in findings)
         {
@@ -288,6 +312,21 @@ public sealed partial class PlanViewModel : ObservableObject, INavigationAware
     private void CloseDetails()
     {
         SelectedFinding = null;
+    }
+
+    /// <summary>Saves a report of the current findings with no cleanup, like the CLI's report (§18.6 Plan "Export report").</summary>
+    [RelayCommand]
+    private void ExportReport()
+    {
+        var scan = _state.Scan;
+        var env = _state.Environment;
+        if (scan is null || env is null)
+        {
+            _dialogs.ShowInfo("Scan your PC before you export a report.");
+            return;
+        }
+
+        _exporter.Export(_reports.Build(scan, env, _state.Findings ?? Array.Empty<Finding>(), null, DateTime.UtcNow));
     }
 
     [RelayCommand]

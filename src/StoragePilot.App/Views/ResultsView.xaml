@@ -25,6 +25,8 @@
             <TextBlock Text="{Binding HeadlineText}" Style="{StaticResource SectionTitle}" Margin="0,8,0,0" TextWrapping="Wrap"
                        AutomationProperties.Name="{Binding HeadlineSpeechText}"
                        AutomationProperties.LiveSetting="Polite"/>
+            <TextBlock Text="{Binding FootnoteText}" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,4,0,0"
+                       Visibility="{Binding ShowFootnote, Converter={StaticResource BoolToVisibility}}"/>
 
             <StackPanel Margin="0,12,0,0">
                 <TextBlock Style="{StaticResource Caption}" Text="Before"/>

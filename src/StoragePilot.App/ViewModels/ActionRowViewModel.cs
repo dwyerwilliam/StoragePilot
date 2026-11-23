@@ -38,9 +38,23 @@ public sealed partial class ActionRowViewModel : ObservableObject
             : string.Empty;
         SkipText = result.SkipCounts.Count == 0
             ? string.Empty
-            : "Skipped: " + string.Join(", ", result.SkipCounts.Select(pair => $"{pair.Value:N0} {pair.Key}"));
+            : "Skipped: " + string.Join(", ", result.SkipCounts.Select(pair => $"{pair.Value:N0} {SkipReasonText(pair.Key)}"));
         Message = result.Message ?? string.Empty;
     }
+
+    /// <summary>The skip reason in words for users (FR-CLN-10). Never show the enum name.</summary>
+    public static string SkipReasonText(SkipReason reason) => reason switch
+    {
+        SkipReason.InUse => "in use",
+        SkipReason.AccessDenied => "access denied",
+        SkipReason.ChangedSinceScan => "changed since scan",
+        SkipReason.Protected => "protected",
+        SkipReason.NotFound => "already gone",
+        SkipReason.PathTooLong => "path too long",
+        SkipReason.CancelledByUser => "stopped",
+        SkipReason.Other => "other",
+        _ => "other",
+    };
 
     public static string StatusText(ActionOutcome outcome) => outcome switch
     {

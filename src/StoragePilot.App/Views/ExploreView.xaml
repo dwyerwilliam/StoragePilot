@@ -57,8 +57,9 @@
                               IsChecked="{Binding IsFileTypeColor}"/>
                 <ToggleButton x:Name="LegendButton" Content="Legend" Padding="8,4" Margin="0,0,8,0"
                               AutomationProperties.Name="Show the treemap colors"
+                              IsHitTestVisible="{Binding IsOpen, ElementName=LegendPopup, Converter={StaticResource Inverse}}"
                               Visibility="{Binding IsLegendAvailable, Converter={StaticResource BoolToVis}}"/>
-                <Popup PlacementTarget="{Binding ElementName=LegendButton}" Placement="Bottom" StaysOpen="False"
+                <Popup x:Name="LegendPopup" PlacementTarget="{Binding ElementName=LegendButton}" Placement="Bottom" StaysOpen="False"
                        IsOpen="{Binding IsChecked, ElementName=LegendButton, Mode=TwoWay}">
                     <Border Background="{DynamicResource SP.CardBrush}" BorderBrush="{DynamicResource SP.CardBorderBrush}"
                             BorderThickness="1" CornerRadius="8" Padding="12">
