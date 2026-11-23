@@ -292,7 +292,7 @@ StoragePilot/
 │  │  │     ├─ OneDriveFreeUpSpaceExecutor.cs
 │  │  │     └─ RemoveUserProfilesExecutor.cs
 │  │  ├─ Worker/
-│  │  │  ├─ WorkerProtocol.cs
+│  │  │  ├─ WorkerProtocol.cs          (also WorkerMessage, WorkerMessageType)
 │  │  │  ├─ WorkerHost.cs
 │  │  │  └─ WorkerClient.cs            (implements IMachineActionHost)
 │  │  ├─ Policy/
@@ -3353,8 +3353,12 @@ public sealed class CleanupRunner
 3. Order: user-scope actions first, then machine actions, with `LongRunning` rules last within each group. Use a stable sort.
 4. `FreeBytesBefore = VolumeInfo.Read(...).FreeBytes`.
 5. Run user actions with `ExecuteDirectAsync`. For each: check `stopAfterCurrentItem` (if set → `NotRun`), **re-check preconditions** (fail → `Blocked`), run the executor, and catch any `Exception` → `Failed` (logged).
-6. Machine actions: `context.Environment.IsElevated` ⇒ `ExecuteDirectAsync`. Otherwise `machineHost.RunAsync` (§16). **Phase 7:** machine executors do not exist yet, so **every** machine action goes to `machineHost` (the temporary `PendingMachineActionHost`, below), even when elevated. Phase 8 adds the elevated branch.
+6. Machine actions: `context.Environment.IsElevated` ⇒ `ExecuteDirectAsync`. Otherwise `machineHost.RunAsync` (§16). **Phase 7:** machine executors do not exist yet, so **every** machine action goes to `machineHost` (the temporary `PendingMachineActionHost`, below), even when elevated. **Phase 8** adds the elevated branch and deletes `PendingMachineActionHost`.
 7. `FreeBytesAfter = VolumeInfo.Read(PathUtil.SystemDriveRoot).FreeBytes`, write audit records (§20.3), and release the mutex in `finally`.
+
+**Audit (Phase 8).** The private audit code of `RunAsync` becomes `internal void WriteAudit(CleanupSessionResult session, IReadOnlyList<CleanupAction> actions, EnvironmentInfo env, bool machine, bool workerUsed)`, where `session.Results[i]` belongs to `actions[i]`. `RunAsync` calls it once with `machine: false` for the whole plan (`workerUsed` = machine actions went to `machineHost`). When elevated, it calls it **again** with `machine: true` for the machine actions only (a session built from those results). `WorkerHost` calls it with `machine: true` (§16.5).
+
+**`InProcessMachineActionHost`** (`Cleanup/InProcessMachineActionHost.cs`, Phase 8, `public InProcessMachineActionHost(Serilog.ILogger log)`): the host for elevated sessions and for the worker's own runner. The runner never calls it when elevated (step 6 runs machine actions directly). If it is called anyway, it returns, for each action, `Failed` with the message `"Machine actions should have run directly."` and logs an Error. It runs nothing.
 
 In `ExecuteDirectAsync`, `executors.Find(action.ActionType)` returning `null` ⇒ `NotRun` with the message `"Not available in this build."`, logged as Error.
 
@@ -3567,7 +3571,7 @@ If `foreach` over the dynamic collection throws `RuntimeBinderException` or `Inv
 
 `DeleteElement` calls `cacheInfo.DeleteCacheElement(id)`. **DO NOT** call `DeleteCacheElementEx` with the force flag. **DO NOT** delete folders inside `ccmcache` directly: Microsoft does not support it, and it corrupts the client's cache tracking.
 
-Executor steps:
+Executor (`public ConfigMgrCacheExecutor(IConfigMgrCacheClient client, Serilog.ILogger log)`) steps:
 1. Not elevated ⇒ `NotRun`, `"Needs administrator."`
 2. `minDays = policy.ConfigMgrCacheMinDays ?? int.Parse(rule.Action.Parameters["minDaysSinceReference"])`.
 3. Eligible = `ReferenceCount == 0 && LastReferenceTimeUtc <= NowUtc.AddDays(-minDays)`.
@@ -3596,6 +3600,8 @@ Steps:
 
 A required test injects a fake `IServiceControl` and a deleter that throws, and asserts that both services are started again (FR acceptance #11).
 
+Constructor: `public WindowsUpdateCacheExecutor(IServiceControl services, Serilog.ILogger log)`. `FileDeleter` never throws (it returns skip reasons), so the test seam is an internal property: `internal Action? DeleteStepOverride { get; init; }`. When set, the executor calls it **instead of** the real delete step (inside the same `try`). The test sets it to `() => throw new IOException("test")`, uses an elevated `EnvironmentInfo` and a fake whose `GetState` returns `Running` for both services, expects the exception from `ExecuteAsync` (the executor does not catch it; the runner turns it into `Failed`), and asserts that `Start` was called for `wuauserv` and `bits`. The delete step itself reuses `ExecutorSupport.ResolveRoots` and `ExecutorSupport.CleanDirectory(root, recurse: true, matches: null, removeEmptyFolders: true, …)`.
+
 #### 15.6.5 `DeliveryOptimizationExecutor` (`DeliveryOptimizationCache`)
 ```csharp
 public interface ISystemToolRunner
@@ -3611,7 +3617,7 @@ public sealed record ToolResult(int ExitCode, bool TimedOut, string StandardOutp
 - On timeout: return `TimedOut = true` **without killing** the process (G-13), and log a Warning.
 - Output is for **logs only**. Never parse it (G-12).
 
-Executor: not elevated ⇒ `NotRun`. Then run `Path.Join(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe")` with arguments `["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", "Delete-DeliveryOptimizationCache -Force"]` and a timeout of 15 min. Exit code 0 ⇒ `Succeeded`, with `BytesFreed` = free-space delta measured around this action (clamped ≥ 0). Anything else ⇒ `Failed` (message `"Windows couldn't clear the Delivery Optimization cache."`).
+Executor (`public DeliveryOptimizationExecutor(ISystemToolRunner tools, Serilog.ILogger log)`): not elevated ⇒ `NotRun`. Then run `Path.Join(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe")` with arguments `["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", "Delete-DeliveryOptimizationCache -Force"]` and a timeout of 15 min. Exit code 0 ⇒ `Succeeded`, with `BytesFreed` = free-space delta measured around this action (clamped ≥ 0). Anything else ⇒ `Failed` (message `"Windows couldn't clear the Delivery Optimization cache."`).
 
 #### 15.6.6 `DiskCleanupHandlerExecutor` (`DiskCleanupHandlers`)
 ```csharp
@@ -3624,7 +3630,7 @@ public interface IRegistryWriter
 ```
 `RegistryWriter` hard-codes the base key `SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\VolumeCaches` (64-bit view) and the value name `StateFlags7391`. It rejects handler names that contain `\`. It is the **only** code in the product that writes to the registry.
 
-Steps:
+Executor: `public DiskCleanupHandlerExecutor(IRegistryWriter registry, ISystemToolRunner tools, Serilog.ILogger log)`. Steps:
 1. Not elevated ⇒ `NotRun`. `RequiresCleanmgr` precondition ⇒ `Blocked`.
 2. `handlers = rule.Action.Parameters["handlers"].Split('|')`.
 3. `try`:
@@ -3636,7 +3642,7 @@ Steps:
 4. `finally`: clear `StateFlags7391` on all handlers.
 
 #### 15.6.7 `DismComponentCleanupExecutor` (`DismComponentCleanup`)
-Not elevated ⇒ `NotRun`. Run `Path.Join(Environment.SystemDirectory, "Dism.exe")` with `["/Online", "/Cleanup-Image", "/StartComponentCleanup", "/NoRestart"]` and `Timeout.InfiniteTimeSpan`. The stop token is **not** passed to the process wait, because DISM must not be interrupted. Exit code 0 or 3010 ⇒ `Succeeded` (3010 adds the message `"Restart your PC to finish."`). `BytesFreed` = free-space delta. **DO NOT** add `/ResetBase`, `/SPSuperseded` or `/RestoreHealth`.
+`public DismComponentCleanupExecutor(ISystemToolRunner tools, Serilog.ILogger log)`. Not elevated ⇒ `NotRun`. Run `Path.Join(Environment.SystemDirectory, "Dism.exe")` with `["/Online", "/Cleanup-Image", "/StartComponentCleanup", "/NoRestart"]` and `Timeout.InfiniteTimeSpan`. The stop token is **not** passed to the process wait, because DISM must not be interrupted. Exit code 0 or 3010 ⇒ `Succeeded` (3010 adds the message `"Restart your PC to finish."`). `BytesFreed` = free-space delta. **DO NOT** add `/ResetBase`, `/SPSuperseded` or `/RestoreHealth`.
 
 #### 15.6.8 `OneDriveFreeUpSpaceExecutor` (`OneDriveFreeUpSpace`)
 1. `env.IsOverTheShoulder` ⇒ `NotRun` (precondition `RequiresInteractiveUserProcess`).
@@ -3669,7 +3675,7 @@ public sealed record RemovableProfile(string Sid, string AccountName, string Loc
 
 **DO NOT** delete profile folders with file APIs. **DO NOT** edit `ProfileList` in the registry.
 
-Executor: not elevated ⇒ `NotRun`. Re-fetch candidates. For each approved item (`ExternalId` = SID): not a candidate any more ⇒ `ChangedSinceScan`. Otherwise `Remove`, adding `item.Bytes` to `BytesFreed` (the session's measured delta is the authoritative number).
+Executor (`public RemoveUserProfilesExecutor(IProfileRemover remover, Serilog.ILogger log)`): not elevated ⇒ `NotRun`. Re-fetch candidates exactly as `RuleEvaluator` does (`minDays = Math.Max(int.Parse(parameters["minDaysUnused"]), policy.StaleProfileDays ?? 0)`; `protectedSids` = the SIDs of `env.Profiles` whose `AccountName` matches an entry of `policy.ProtectedProfiles`, ignoring case; interactive SID = `env.InteractiveUser?.Sid ?? ""`). For each approved item (`ExternalId` = SID): not a candidate any more ⇒ `ChangedSinceScan`. Otherwise `Remove`, adding `item.Bytes` to `BytesFreed` and the item to `DoneItems` (the session's measured delta is the authoritative number). An exception from `Remove` ⇒ skip `Other`, logged.
 
 #### 15.6.10 `EmptyRecycleBinExecutor` (`EmptyRecycleBin`)
 Over-the-shoulder ⇒ `NotRun`. Otherwise `(bytes, items) = RecycleBin.Query(SystemDriveRoot)`, then `RecycleBin.Empty(SystemDriveRoot, OwnerWindow)`. Success ⇒ `BytesFreed = bytes`.
@@ -3714,6 +3720,28 @@ public sealed record WorkerMessage
 ```
 `CleanupPlan.UserExclusions` (§15.1) carries the user's exclusions so the worker honors them. Exclusions can only *restrict* what is deleted.
 
+**`WorkerProtocol`** (`Worker/WorkerProtocol.cs`, also holding `WorkerMessage` and `WorkerMessageType`): every name, path rule and line format both sides share.
+```csharp
+public static class WorkerProtocol
+{
+    public const string Argument = "--elevated-worker";
+    public static string PlanFileName(string id) => $"plan-{id}.json";       // id: Guid.ToString("N")
+    public static string ProgressFileName(string id) => $"progress-{id}.jsonl";
+    public static string CancelFileName(string id) => $"cancel-{id}.flag";
+
+    /// <summary>One compact JSON line, no newline. The shared context is indented, so this uses a compact copy:
+    /// new StoragePilotJsonContext(new JsonSerializerOptions(StoragePilotJsonContext.Default.Options) { WriteIndented = false }).</summary>
+    public static string ToLine(WorkerMessage message);
+    /// <summary>Null for a malformed line (logged by the caller).</summary>
+    public static WorkerMessage? FromLine(string line);
+
+    /// <summary>§16.5 step 4. usersRoot and nowUtc are parameters so tests can use a sandbox and a fixed clock.</summary>
+    internal static bool ValidatePaths(string planPath, string progressPath, string cancelPath, string usersRoot,
+                                       DateTime nowUtc, out string error);
+}
+```
+The plan file is written with `JsonSerializer.Serialize(plan, StoragePilotJsonContext.Default.CleanupPlan)` (indented is fine: it is one document).
+
 ### 16.4 Launching the worker (`WorkerClient : IMachineActionHost`)
 ```csharp
 var psi = new ProcessStartInfo(Environment.ProcessPath!)
@@ -3744,6 +3772,8 @@ Polling loop (every 300 ms until `Done` or the process exits):
 
 **DO NOT** use named pipes, sockets or WCF. The file protocol is deliberately simple.
 
+`WorkerClient` API: `public WorkerClient(string workFolder, Serilog.ILogger log)` (the App passes `AppPaths.Work`). `RunAsync` writes `plan with { Actions = actions }` (machine actions only) to `plan-{id}.json`, launches, polls, and finally deletes the three files with `AppPaths.DeleteOwnFile` (ignoring `FileNotFoundException`). The read step of the polling loop is `internal static IReadOnlyList<string> ReadNewLines(string progressPath, ref long offset, ref string partial)`, so it can be tested without a worker: it returns the complete lines since `offset`, advances `offset`, and keeps an unfinished last line in `partial`.
+
 ### 16.5 Worker host (`WorkerHost.Run(string[] args) → int`)
 `Program.Main` calls this **before** any WPF object is created. It shows no window. It blocks with `RunAsync(args).GetAwaiter().GetResult()`, which is acceptable because there is no UI thread here.
 
@@ -3751,19 +3781,19 @@ Steps:
 1. `args.Length == 4 && args[0] == "--elevated-worker"`, or exit **2**.
 2. Must be elevated, or exit **3**.
 3. Configure logging to `%ProgramData%\StoragePilot\Logs\worker-.log` (§20.2).
-4. **Validate the plan path** (any failure → log Error, exit **2**):
+4. **Validate the plan path** with `WorkerProtocol.ValidatePaths(…, paths.UsersRoot, DateTime.UtcNow, out error)` (any failure → log Error, exit **2**):
    - Fully qualified. The file name is exactly `plan-<32 hex>.json`.
    - The parent folder is `{UsersRoot}\<profile>\AppData\Local\StoragePilot\Work`, checked segment by segment with `PathUtil`.
    - Neither the file nor any folder in that chain is a reparse point.
    - `LastWriteTimeUtc` is within the last **10 minutes**, and the size is under **10 MB**.
    - `progressPath` and `cancelPath` are in the same folder with the same `<id>`.
 5. Deserialize the plan.
-6. Detect the environment fresh (`EnvironmentDetector`), read policy fresh (`PolicyReader`), and load the embedded catalog fresh. **Nothing from the UI process is trusted except rule ids, approved item paths and exclusions**, and all of those are re-validated.
+6. Detect the environment fresh (`EnvironmentDetector`), read policy fresh (`PolicyReader`; **Phase 8** uses `new PolicySettings()` because `PolicyReader` arrives in Phase 9, exactly like the App's DI), and load the embedded catalog fresh (`RuleCatalogLoader.Load()`). **Nothing from the UI process is trusted except rule ids, approved item paths and exclusions**, and all of those are re-validated.
 7. For each action: `Scope` must be `Machine`, the rule must exist with the same `ActionType` and `Scope`, it must not be disabled by policy, and it must not be `InfoOnly`. Otherwise ⇒ `NotRun` (logged as Error). **The worker never runs user-scope actions.**
 8. Build `CleanupExecutionContext` with a new `DenyList` / `PathSafetyGuard` for this machine, `RecycleBin = null` and `OwnerWindow = IntPtr.Zero`.
 9. Poll for `cancelPath` every 500 ms on a background task that cancels the stop token.
-10. Write `Started`, then run `CleanupRunner.ExecuteDirectAsync`. Write `Progress` (throttled as in §15.5) and `ActionResult` messages: append one line and `Flush(true)` per message.
-11. Write machine audit records (§20.3). Write `Done` with exit code 0, then exit 0.
+10. Write `Started`, then run `CleanupRunner.ExecuteDirectAsync` on a runner built with all executors, `new InProcessMachineActionHost(log)`, `new PreconditionChecker(new SystemProbe())` and `new AuditLog(AppPaths.UserAudit, policy.MachineAuditEnabled ? AppPaths.MachineAudit : null, log)`. Write `Progress` (throttled as in §15.5) and `ActionResult` messages: append one line (`WorkerProtocol.ToLine` + `"\n"`) and `Flush(true)` per message.
+11. Write machine audit records: build a `CleanupSessionResult` (`SessionId` = the plan file's id, free space measured before and after in the worker) and call `runner.WriteAudit(session, actions, env, machine: true, workerUsed: true)` (§15.2). Write `Done` with exit code 0, then exit 0.
 12. On an unexpected exception: write `Error`, log Fatal, exit **1**.
 
 ### 16.6 Restart as administrator (`ElevationService`)
@@ -4216,7 +4246,8 @@ public sealed class CleanupSessionFactory
 - `DenyList`: `paths`, `env.Profiles.Select(p => p.ProfilePath).ToList()`, `env.OneDriveAccounts.Select(a => a.UserFolder).ToList()`.
 - User exclusions: `settings.Load().Exclusions` (read at session start, so a new exclusion applies to the next cleanup).
 - `PathTokenResolver(paths, env.OneDriveAccounts)`, `TargetExpander(log)`, `FileDeleter(guard, dryRun: false, log)`, `NowUtc = DateTime.UtcNow`, `OwnerWindow = ownerWindow`, `RecycleBin = recycleBin`.
-- **Phase 7:** the machine host is always `new PendingMachineActionHost()` (§15.2). Phase 8 replaces it with `InProcessMachineActionHost` / `WorkerClient`.
+- **Phase 7:** the machine host is always `new PendingMachineActionHost()` (§15.2). **Phase 8** replaces it: `env.IsElevated ? new InProcessMachineActionHost(log) : new WorkerClient(AppPaths.Work, log)`.
+- **Phase 8 DI additions:** `ISystemToolRunner → SystemToolRunner`, `IServiceControl → ServiceControl`, `IRegistryWriter → RegistryWriter`, the six machine executors as `ICleanupExecutor` (`ConfigMgrCache`, `WindowsUpdateCache`, `DeliveryOptimization`, `DiskCleanupHandler`, `DismComponentCleanup`, `RemoveUserProfiles`), and `AuditLog` with `machineAuditFolder = policy.MachineAuditEnabled ? AppPaths.MachineAudit : null`.
 - The runner gets a per-session catalog: `new RuleCatalog(catalog.Rules.Select(r => RuleOverrides.Apply(r, settings.MinAgeOverrides, settings.LargeFileThresholdBytes)).ToList())`, so executors delete with the same (raise-only) filters the evaluator used.
 
 ### 18.4 Shell and navigation
@@ -5075,10 +5106,25 @@ Each phase ends with a working, tested increment. **Do not start phase N+1 until
 **DO NOT:** test cleanup on your own development profile. Use the VM. **DO NOT** run `Seed-TestData.ps1` or the app's **Clean selected** on the development machine.
 
 ### Phase 8: Elevation and machine cleanup
-**Read:** §15.6.3–§15.6.7, §15.6.9, §16.
-**Tasks:** `SystemToolRunner`, `ServiceControl`, `RegistryWriter`, `ConfigMgrCacheClient.DeleteElement`, `ProfileRemover`; executors `WindowsUpdateCache`, `DeliveryOptimizationCache`, `ConfigMgrCache`, `DiskCleanupHandlers`, `DismComponentCleanup`, `RemoveUserProfiles`; `WorkerProtocol`, `WorkerHost`, `WorkerClient`, `InProcessMachineActionHost`; `AppPaths.DeleteOwnFile` and `AppPaths.CleanOldWorkFiles` (§20.1); the two Phase 8 parts of `Program.Main` (§18.2); UAC-declined handling; machine audit; typed confirmation for profiles.
+**Read:** §15.2 (the Phase 8 notes: step 6, audit, `InProcessMachineActionHost`), §15.6.3–§15.6.7, §15.6.9, §16, §18.2 (the two "added in Phase 8" parts), §18.3 (`CleanupSessionFactory`, Phase 8 notes), §20.1, §20.3, the Cleanup row of §22.3, and the "Phase 8 scope" table below. The Phase 1–7 types you call already exist; read their source files.
+**Tasks:**
+1. `ISystemToolRunner`, `ToolResult`, `SystemToolRunner`; `ServiceState`, `IServiceControl`, `ServiceControl` (`System.ServiceProcess.ServiceController`, `WaitForStatus` with the timeout); `IRegistryWriter`, `RegistryWriter`; `ConfigMgrCacheClient.DeleteElement`; `ProfileRemover.Remove`. Tests: `SystemToolRunner_RejectsNonSystemExecutable`, `ProfileRemover_RejectsMalformedSid`.
+2. The six machine executors (§15.6.3–§15.6.7, §15.6.9) with `WindowsUpdateCache_RestartsServicesWhenDeletionThrows`, `DiskCleanupHandler_ClearsFlagsWhenToolThrows`, `ConfigMgrCache_DeletesOnlyUnreferencedOldElements`, `RemoveProfiles_SkipsNoLongerEligible`. Add fakes for `IServiceControl`, `ISystemToolRunner` and `IRegistryWriter` to `Infrastructure/Fakes.cs`.
+3. `CleanupRunner` Phase 8 changes (§15.2: elevated branch, `WriteAudit`), `InProcessMachineActionHost`, and delete `PendingMachineActionHost.cs` (update every reference).
+4. `AppPaths.DeleteOwnFile` and `AppPaths.CleanOldWorkFiles` (§20.1), with `AppPaths_DeleteOwnFileRefusesOutsideWork` (a path outside `Work`/`UserLogs` throws `InvalidOperationException`; the test never creates or deletes a real file outside a `TestSandbox`).
+5. `WorkerProtocol` (with `WorkerMessage`, `WorkerMessageType`), the Phase 8 line of `StoragePilotJsonContext` (§12.2), and the tests `WorkerProtocol_RoundTripsOneLinePerMessage`, `WorkerProtocol_RejectsPlanWithWrongName`, `WorkerProtocol_RejectsPlanOutsideWorkFolder`, `WorkerProtocol_RejectsOldPlan`, `WorkerProtocol_RejectsMismatchedProgressPath`, `WorkerProtocol_AcceptsFreshPlan` (sandbox `usersRoot`, fixed `nowUtc`).
+6. `WorkerHost` (§16.5) and `WorkerClient` (§16.4, UAC declined ⇒ `NotRun` "Administrator approval wasn't given."), with `WorkerClient_ReadsOnlyCompleteLines` (uses `ReadNewLines` on a sandbox file).
+7. App: the Phase 8 parts of `Program.Main` (§18.2), `CleanupSessionFactory` host choice and the Phase 8 DI additions (§18.3).
+
+**Phase 8 scope.**
+| Item | In Phase 8 | Completed in |
+|---|---|---|
+| Policy | `new PolicySettings()` everywhere, including the worker (§16.5 step 6). | `PolicyReader` in Phase 9 |
+| Tests | Fakes only. **No test** starts a process (other than the argument check in `SystemToolRunner_RejectsNonSystemExecutable`, which throws before starting), writes the registry, stops or starts a service, deletes through WMI, or needs admin rights. The real `ServiceControl`, `RegistryWriter`, `SystemToolRunner.RunAsync`, `ProfileRemover.Remove`, `ConfigMgrCacheClient.DeleteElement`, `WorkerHost.Run` and `WorkerClient.RunAsync` are never called by tests. | — |
+| Manual checks | Every VM acceptance check below is a **human** step. An agent finishes when the build and tests are green. | Human, on VMs |
+
 **Acceptance:** fake-based tests pass; on the VMs: the WU cache is cleaned and services return to their original state; the ConfigMgr cache is cleaned through the API and the client still installs a deployment afterward; `StateFlags7391` values are gone after a run; a tampered or old plan is rejected by the worker; declining UAC gives "Not run".
-**DO NOT:** delete `ccmcache` folders directly, stop other services, or add `/ResetBase`.
+**DO NOT:** delete `ccmcache` folders directly, stop other services, or add `/ResetBase`. **DO NOT** run the app elevated, click **Restart as administrator**, accept a UAC prompt, or run `--elevated-worker` on the development machine.
 
 ### Phase 9: Policy, reports, history and CLI
 **Read:** §19, §20.3, §21.
