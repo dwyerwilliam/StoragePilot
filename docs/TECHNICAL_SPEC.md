@@ -354,6 +354,7 @@ StoragePilot/
 │     │  ├─ AppJsonContext.cs
 │     │  ├─ ThemeService.cs
 │     │  ├─ CleanupSessionFactory.cs   (also CleanupSession)
+│     │  ├─ ReportExporter.cs          (Phase 10: saves a report for the Plan and Results pages)
 │     │  └─ FileTypeDescriptionService.cs
 │     ├─ ViewModels/
 │     │  ├─ MainViewModel.cs
@@ -4436,6 +4437,20 @@ public sealed partial class AppState : ObservableObject
 - `CleanCommand`: builds a `CleanupPlan` with `CleanupPlanBuilder` (Core, §15.1) and opens `ConfirmDialog` through `DialogService.ShowConfirmCleanup(new ConfirmViewModel(plan, selectedFindings))` (`selectedFindings`: the `Finding` of every action in the plan, for titles, sizes, `Consequence` and `LongRunning`). On OK: `AppState.PendingPlan = plan`, then navigate to Progress. Disabled while nothing is selected or `AppState.IsCleanupRunning`.
 - `DialogService.ShowConfirmCleanup(ConfirmViewModel vm)` returns `new ConfirmDialog { Owner = Application.Current.MainWindow, DataContext = vm }.ShowDialog() == true`.
 - `RetryCommand` re-runs `PreconditionChecker` for that finding and updates its status in place.
+- **Keeping the user's choices (Phase 10 fix).** `PlanViewModel` is a singleton and keeps its rows between visits. It remembers the findings list it loaded (`private IReadOnlyList<Finding>? _loadedFindings`) and the `ShowNothingFound` value it used. `OnNavigatedToAsync` calls `Load` **only** when `!ReferenceEquals(_state.Findings, _loadedFindings)` or `ShowNothingFound` changed; otherwise it keeps every row as it is (row ticks, item ticks, retried status, the open details panel) and only calls `RecalculateHeader()` (free space may have changed). When `_state.Findings` is null it clears the sections as now and sets `_loadedFindings = null`. The `FocusRuleId` handling stays. **DO NOT** rebuild the rows on every visit: a human check found a row the user had unticked ticked again after a visit to Explore, so **Clean selected** would have cleaned it.
+- **Export report (Phase 10 fix, FUNCTIONAL_SPEC SCR-10).** A button **Export report** after **Clean selected** in the header, visible while `HasFindings` (also in report-only mode, where **Clean selected** is hidden). `ExportReportCommand`: if `AppState.Scan` or `AppState.Environment` is null, `ShowInfo("Scan your PC before you export a report.")`; otherwise `_exporter.Export(_reports.Build(scan, env, _state.Findings ?? [], null, DateTime.UtcNow))` (a report with findings and no cleanup, like the CLI's).
+- `Services/ReportExporter.cs` (Phase 10, DI singleton), used by the Plan and Results pages:
+```csharp
+public sealed class ReportExporter
+{
+    public ReportExporter(DialogService dialogs, Serilog.ILogger log);
+    /// <summary>The body of the Phase 9 ResultsViewModel.ExportReport, moved here unchanged: AskSavePath("report-{ComputerName}-{yyyyMMdd-HHmmss}.html",
+    /// "Web page (*.html)|*.html|JSON (*.json)|*.json"); ".json" → JsonReportWriter, anything else → HtmlReportWriter; UTF-8 without BOM;
+    /// IOException or UnauthorizedAccessException → log Error and ShowError("The report could not be saved. Choose another location.").</summary>
+    public void Export(ReportModel report);
+}
+```
+  `ResultsViewModel.ExportReport` keeps its null check and then calls `_exporter.Export(report)`.
 
 **FindingDetailsPanel (part of PlanView, a right-hand column, visible when a finding is open)**
 - Width: 520 px by default. A `Thumb` (style `SP.ResizeGrip`) on its left edge resizes it. `PlanView.xaml.cs` clamps the width between 360 px and the page width minus 360 px (so the findings list keeps at least 360 px), on every drag and on `SizeChanged`. **DO NOT** use a `GridSplitter` with an `Auto` column here: after a drag the column keeps its pixel width when the panel collapses.
@@ -4452,6 +4467,8 @@ public sealed partial class AppState : ObservableObject
 `MainWindow.Closing`: `MainWindow.OnClosing` first asks `MainViewModel.CanClose()`. If it returns false, set `e.Cancel = true` and return **without** saving the window placement. `CanClose()`: if `!AppState.IsCleanupRunning` ⇒ true. Otherwise ask `DialogService.Confirm("Storage Pilot", "Cleaning is in progress. Stop after the current item?")`; on Yes call `AppState.CleanupStop?.Cancel()`; return false either way. The window can be closed once cleanup ends.
 
 **ResultsView / ResultsViewModel (SCR-06)**: before/after `DriveUsageBar`s, `HeadlineText`, `Results` rows with expandable skip reasons, and next-step cards:
+- **Headline and footnote (Phase 10 fix, FUNCTIONAL_SPEC SCR-06).** With `before = LastCleanup.FreeBytesBefore`, `after = FreeBytesAfter`, `gain = MeasuredBytesFreed`: `HeadlineText` = "Free space went from {Format(before)} to {Format(after)} (+{Format(gain)})" when `gain > 0`, else "No space was freed." `HeadlineSpeechText` uses `FormatForSpeech` and "plus" ("Free space went from 6.2 gigabytes to 19.4 gigabytes, plus 13.2 gigabytes"). A `Caption` under the headline, `FootnoteText` = "Other apps also write to C:, so measured results can differ slightly.", visible (`ShowFootnote`) when `expected > 0` and `Math.Abs(gain - expected) > expected / 10`. `expected` = the sum of `BytesFreed` of the results whose catalog rule's `Action.DeleteMode` is not `RecycleBin`, plus those that are when `SettingsService.Current.PersonalFilesMode == DeleteMode.Permanent` (moving files to the Recycle Bin frees no space, so those bytes never show up in the measurement).
+- **Skip reasons in words (Phase 10 fix, FR-CLN-10).** `ActionRowViewModel.SkipText` = "Skipped: " + the counts joined with ", ", each "{count:N0} {words}", with `public static string SkipReasonText(SkipReason reason)`: `InUse` "in use", `AccessDenied` "access denied", `ChangedSinceScan` "changed since scan", `Protected` "protected", `NotFound` "already gone", `PathTooLong` "path too long", `CancelledByUser` "stopped", `Other` "other". **DO NOT** show enum names to users (a check found "Skipped: 1 InUse").
 - **Empty Recycle Bin**: visible if the process user is the interactive user and `RecycleBin.Query` > 0. Confirm, then run a one-action plan for the catalog rule `user.recycle-bin` (`EmptyRecycleBin`) through `CleanupSessionFactory.Create(...).Runner` (so it gets the mutex, validation and audit), and refresh the Results numbers.
 - **IT handoff**: visible if any result is `NotRun` because of elevation or UAC, or any machine finding was unselectable because of `DisableElevation`. `CopySummaryCommand` (`TicketSummaryWriter` → `Clipboard.SetText` on the UI thread). `OpenHelpdeskCommand` is visible only if `policy.HelpdeskUrl` starts with `https://`.
 - `RescanCommand` and `ExportReportCommand`.
@@ -4496,6 +4513,7 @@ public sealed partial class TreeRowViewModel : ObservableObject
 **Legend (Phase 10, SCR-07).** In the Explore toolbar, right after **Color by file type**, a `ToggleButton` `x:Name="LegendButton"` with the text "Legend" and `AutomationProperties.Name="Show the treemap colors"`, visible only while `IsFileTypeColor` is false (Category mode). A `Popup` with `PlacementTarget="{Binding ElementName=LegendButton}"`, `Placement="Bottom"`, `StaysOpen="False"`, and `IsOpen` bound two-way to `LegendButton.IsChecked`. Its content: a `Border` (`SP.CardBrush` background, `SP.CardBorderBrush` border, padding 12, corner radius 8) with the title "Treemap colors" and an `ItemsControl` over `ExploreViewModel.LegendRows`; each row is a 14 × 14 `Rectangle` (`Fill="{Binding ColorHex}"`, `Stroke` = `SP.CardBorderBrush`) and the `Label`, margin `0,2`.
 - `public sealed record LegendRow(string Label, string ColorHex);` nested in `ExploreViewModel` (a "#RRGGBB" string; WPF converts it to a `Brush` in the binding). `public IReadOnlyList<LegendRow> LegendRows` holds the 15 categories in the §9.4 table order (`ColorPalette.LegendLabel(c)`, `ColorPalette.ForCategory(c)` formatted `$"#{rgb:X6}"`), then "Free space" (`ColorPalette.FreeSpaceDark` when `IsDarkTheme`, else `FreeSpaceLight`) and "Unknown space" (`ColorPalette.Unaccounted`). Rebuild it (and raise `PropertyChanged`) when `IsDarkTheme` changes.
 - `ExploreView`'s key handler closes the legend on Esc (`LegendButton.IsChecked = false`, `e.Handled = true`) when it is open.
+- **Closing by a click on the button (Phase 10 fix).** Name the popup `x:Name="LegendPopup"` and give the toggle `IsHitTestVisible="{Binding IsOpen, ElementName=LegendPopup, Converter={StaticResource Inverse}}"`. Reason: with `StaysOpen="False"` the click on the open toggle first closes the popup, then toggles it open again, so a check found the legend could not be closed by its own button.
 - **DO NOT** show the legend in File type mode: there, the swatches in the file types list are the key (see the swatch rule above).
 
 **Toolbar, zoom and breadcrumbs** (`ExploreViewModel`):
@@ -4599,7 +4617,7 @@ public sealed record UserSettings
 | Plan row size | `FindingViewModel.SizeSpeechText`: the `SizeText` rules with `FormatForSpeech` ("Size unknown", "about 2.4 gigabytes", "1.8 gigabytes of 2.2 gigabytes"). Raised wherever `SizeText` is raised. The row's size `TextBlock` gets `AutomationProperties.Name="{Binding SizeSpeechText}"`. |
 | Plan header | `PlanViewModel.TotalSelectedSpeechText` = "Selected: " + `FormatForSpeech(selected)`, set next to `TotalSelectedText`. On the "Selected:" `TextBlock`. |
 | Home drive card | `HomeViewModel.DriveSpeechText` = "{FormatForSpeech(FreeBytes)} free of {FormatForSpeech(TotalBytes)}", set in `Refresh` next to `TotalBytes`/`FreeBytes`. On the `DriveUsageBar` element. |
-| Results headline | `ResultsViewModel.HeadlineSpeechText`: "You freed {FormatForSpeech(freed)}." or "No space was freed.", set next to `HeadlineText`. On the headline `TextBlock`. |
+| Results headline | `ResultsViewModel.HeadlineSpeechText` (wording in §18.6 Results "Headline and footnote"), set next to `HeadlineText`. On the headline `TextBlock`. |
 | Icon-only buttons | Every `Button` or `ToggleButton` in `Views/*.xaml` and `Controls/*.xaml` whose visible content has no text (only a glyph from `Icons.xaml` or an image) gets `AutomationProperties.Name` (its tooltip text, or the action in 2–4 words). |
 | Chips | The Plan chip template's root element gets `AutomationProperties.Name="{Binding}"` (the chip text). |
 - **DO NOT** change any visible text, layout or color in this pass. **DO NOT** hard-code colors; views use `SP.*` brushes or the theme's (§18.7), which is what makes high contrast work.
@@ -5384,6 +5402,12 @@ Each phase ends with a working, tested increment. **Do not start phase N+1 until
 9. Performance numbers on the development PC (a non-elevated, read-only scan; no cleaning), recorded in `MANUAL_TEST_SCRIPT.md` "Performance".
 10. Network (AC-14) on the development PC with the Debug build: a full session with no cleaning (scan, Explore, Plan details, Export report). Pass = no TCP connection owned by the process at any sample (`Get-NetTCPConnection -OwningProcess`, every 250 ms) and no `System.Net.Http.dll` or `System.Net.Sockets.dll` among its loaded modules.
 11. A UI Automation walk of the new Settings cards and the legend on the Debug build.
+
+**Lane P10c (fixes found by the orchestrator's check, approved by the human; code, main folder). Tasks in order:**
+12. The Plan keeps the user's choices between visits (§18.6 Plan "Keeping the user's choices"). File: `ViewModels/PlanViewModel.cs`.
+13. **Export report** on the Plan page and `ReportExporter` (§18.6 Plan "Export report"). Files: `Services/ReportExporter.cs` (new), `Composition/ServiceRegistration.cs` (register it), `ViewModels/PlanViewModel.cs`, `ViewModels/ResultsViewModel.cs`, `Views/PlanView.xaml`.
+14. Results headline, footnote and skip reasons in words (§18.6 Results "Headline and footnote", "Skip reasons in words"). Files: `ViewModels/ResultsViewModel.cs`, `ViewModels/ActionRowViewModel.cs`, `Views/ResultsView.xaml`.
+15. The legend closes on a click on its button (§18.6 Explore "Closing by a click on the button"). File: `Views/ExploreView.xaml`.
 
 **Human checks (the procedures are in `MANUAL_TEST_SCRIPT.md`):** every AC on the VMs in the §22.5 matrix; DA-1 to DA-4 (high contrast and text size are system settings, so agents never change them); the carried-over checks below; code signing with the organization's certificate (§25.2, FUNCTIONAL_SPEC §19 question 2).
 

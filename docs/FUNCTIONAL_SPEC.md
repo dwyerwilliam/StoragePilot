@@ -131,12 +131,12 @@ Sizes are displayed the way File Explorer shows them: 1 KB = 1,024 bytes, labele
 4. Dana opens **Review before cleaning**, ticks **Old installers in Downloads (3.1 GB)**, and checks the file list.
 5. A section shows 9.2 GB of administrator items (Windows Update cache, ConfigMgr cache) with **Needs administrator**. Dana has no admin rights and leaves them unticked.
 6. Dana clicks **Clean selected**. A confirmation lists 5 permanent cache cleanups and 12 files moving to the Recycle Bin.
-7. Progress runs. Teams is open, so that item reports *"Close Microsoft Teams to clean this"* and is skipped. Dana closes Teams and clicks **Retry**.
+7. Teams is open, so the Teams cache row is blocked with *"Close Microsoft Teams, then click Retry."* Dana closes Teams and clicks **Retry**.
 8. **Results:** "Free space went from 6.2 GB to 19.4 GB." Next steps: **Empty Recycle Bin (3.1 GB)** and **Ask IT about 9.2 GB more**, which copies a summary for the helpdesk or opens the configured helpdesk link.
 
 ### J2 — Helpdesk technician cleans the whole machine (Sam)
 1. Sam connects remotely, launches Storage Pilot, and clicks **Restart as administrator** on the Home screen. Sam enters their own admin credentials.
-2. A banner reads: *"Running as CONTOSO\adm-sam. Signed-in user: CONTOSO\dana. Cleanups of personal files target Dana's profile only."*
+2. A banner reads: *"Storage Pilot is running as CONTOSO\adm-sam, not as Dana. Your own files are cleaned in your profile. Machine cleanup uses this administrator account."*
 3. The scan now reads all folders, so unaccounted space drops. The plan includes **All profiles** cache cleanup and stale profiles (two profiles unused for over 200 days).
 4. Sam selects the recommended items, the ConfigMgr cache, Windows Update cache, and one stale profile. Sam confirms the profile removal by typing `REMOVE`.
 5. On Results, Sam clicks **Export report**, saves the HTML file, and attaches it to the ticket.
@@ -269,7 +269,7 @@ Each section header shows the section total. If any finding in a section needs a
 - Per-action results: freed size, items deleted, and items skipped (expandable with grouped reasons: *in use*, *access denied*, *changed since scan*, *protected*).
 - **Next steps** cards, shown when relevant:
   - **Empty Recycle Bin (X GB)**, which asks for confirmation.
-  - **Things your IT team can help with**: lists findings that need admin when elevation was declined or disabled. Buttons: **Copy summary for IT** (plain text to clipboard) and **Open helpdesk** (the policy-configured URL).
+  - **IT handoff card** ("Some items need an administrator. Contact {helpdesk name} {phone}."): shown when elevation was declined or disabled and something needed an administrator. Buttons: **Copy summary** (plain text to clipboard) and **Open helpdesk page** (the policy-configured URL).
   - **Scan again** to refresh the visual view.
 - **Export report** button.
 
@@ -334,10 +334,10 @@ WinDirStat-style layout:
 - **About:** version, build date, policy status ("Managed by your organization" if any policy value is present), open-source license notices.
 
 ### SCR-10 Dialogs and messages
-- **UAC declined:** "Administrator approval wasn't given, so N items were skipped. You can ask your IT team about them."
+- **UAC declined:** each machine action shows **Not run** with "Administrator approval wasn't given.", and the Results page shows the IT handoff card.
 - **Restart as administrator:** "Storage Pilot will close and reopen with administrator rights. Your current scan will be lost." Buttons: Continue / Cancel.
 - **Unsaved cleanup on close:** see SCR-05.
-- **Policy report-only:** banner: "Your organization has set Storage Pilot to report-only. You can see what could be cleaned, but cleaning is turned off." **Clean selected** is hidden. **Export report** stays available.
+- **Policy report-only:** banner: "Your organization turned off cleaning on this PC. Storage Pilot shows what uses space, but it doesn't remove anything." **Clean selected** is hidden. **Export report** stays available on the Clean up page.
 - **Not Windows 11:** "Storage Pilot requires Windows 11." The app then exits.
 
 ---
@@ -437,7 +437,7 @@ Each requirement has an ID. Builders reference these IDs in commits and tests.
 |---|---|
 | FR-REP-01 | Export a report as HTML (human-readable, self-contained) and/or JSON (machine-readable). |
 | FR-REP-02 | The report contains: computer name, user, OS version, management signals, drive capacity and free space, top 20 folders by size on disk, category totals, findings with estimates and status, and, if a cleanup ran, actions and measured results. |
-| FR-REP-03 | **Copy summary for IT** produces a short plain-text summary (under 25 lines) suitable for a ticket. |
+| FR-REP-03 | **Copy summary** produces a short plain-text summary (under 25 lines) suitable for a ticket. |
 | FR-REP-04 | Every cleanup session is written to an audit log: user, elevated or not, actions, paths (per file for Recycle Bin and item-level actions, aggregated for bulk caches), bytes, results, and skip reasons. |
 | FR-REP-05 | Machine actions are also audited to `C:\ProgramData\StoragePilot\Audit` so IT can collect them. |
 | FR-REP-06 | History lists sessions from the audit log. |
@@ -555,7 +555,7 @@ If Windows Defender's Controlled folder access blocks a move, the message says s
 | Over-the-shoulder aware | Correct target profile when a helpdesk admin elevates with a different account. |
 | All-profile cache cleanup | When elevated, cleans caches (never personal files) in every profile. |
 | Stale profiles | Elevated removal of unused profiles through the Windows profile API. |
-| Helpdesk handoff | **Copy summary for IT** and **Open helpdesk**, with name, URL and phone from policy. |
+| Helpdesk handoff | **Copy summary** and **Open helpdesk page**, with name, URL and phone from policy. |
 | Policy | Registry-based (`HKLM\SOFTWARE\Policies\StoragePilot`). An ADMX template is a later deliverable. |
 | Audit | Per-session audit logs per user, and machine-level audit in ProgramData. |
 | CLI | Silent JSON / HTML report and policy-gated safe cleanup, for Intune Remediations, ConfigMgr scripts, or Patch My PC custom apps. |

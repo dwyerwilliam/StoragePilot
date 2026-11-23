@@ -181,6 +181,7 @@ If every acceptance check is PASS, commit as AGENTS.md step 5 describes: update 
 | `P5` to `P9` | complete Phase N (its name from §2 of this file) | Phase N | empty |
 | `P10a` | do Phase 10 tasks 1 to 4 (Settings page, treemap legend, accessibility pass, performance log lines) | Phase 10 | see 5.7 |
 | `P10b` | do Phase 10 tasks 5 and 6 (manual test script, deploy scripts, deployment notes) | Phase 10 | see 5.7 |
+| `P10c` | do Phase 10 tasks 12 to 15 (Plan keeps choices, Export report on the Plan, Results headline and skip reasons, legend click) | Phase 10 | the `P10a` rules in 5.7, with "tasks 1 to 4" read as "tasks 12 to 15" |
 
 ### 5.4 Lane `P0` rules
 ```text

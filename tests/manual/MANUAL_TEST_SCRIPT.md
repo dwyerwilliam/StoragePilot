@@ -86,7 +86,7 @@ Each criterion is quoted from FUNCTIONAL_SPEC §18, in its order.
 10. On the confirmation dialog, read the grouped list, then click **Clean**.
 11. If an item shows "Close Microsoft Teams to clean this", close Teams from its own window, then click **Retry**.
 12. Wait for **Results**.
-13. Read the **Before** and **After** bars and the headline ("You freed …").
+13. Read the **Before** and **After** bars and the headline ("Free space went from … to … (+…)").
 14. Run `.\tests\manual\Seed-TestData.ps1 -SnapshotOnly`, then list the removed files:
 
     ```powershell
@@ -95,7 +95,7 @@ Each criterion is quoted from FUNCTIONAL_SPEC §18, in its order.
     ```
 
 **Expected**
-- The **After** bar shows more free space than the **Before** bar, and the headline reads "You freed …".
+- The **After** bar shows more free space than the **Before** bar, and the headline reads "Free space went from … to … (+…)". The caption "Other apps also write to C:, so measured results can differ slightly." appears only when the measured gain differs by more than 10% from what the actions freed (Recycle Bin moves not counted).
 - Every path that disappeared from `before.csv` lies inside a finding that was selected in steps 6 and 7.
 - The seeded old installers in Downloads are gone from Downloads. They are in the Recycle Bin (they are not deleted permanently).
 - The seeded old temp files (`sp-old-*.tmp`) are gone.
@@ -207,7 +207,7 @@ Each criterion is quoted from FUNCTIONAL_SPEC §18, in its order.
 
 **Expected**
 - `sp-locked.tmp` is not deleted.
-- The skipped items are grouped with the reason **in use**.
+- The action row reads "Skipped: 1 in use" (or a higher count), in words, never a code name such as "InUse".
 - The other temp files of that action are deleted, and the action is shown as done.
 - The **Progress** screen does not stop because of the skipped file. The skip is counted, not shown as an error.
 
@@ -320,7 +320,7 @@ Each criterion is quoted from FUNCTIONAL_SPEC §18, in its order.
 2. Read the banner at the top of the page.
 3. Look for the button **Clean selected**.
 4. Look at the finding checkboxes.
-5. Click **Export report**. In the save dialog, keep the default file name and click **Save**.
+5. On the **Clean up** page, click **Export report**. In the save dialog, keep the default file name and click **Save**.
 
 **Expected**
 - The banner reads: "Your organization turned off cleaning on this PC. Storage Pilot shows what uses space, but it doesn't remove anything."
@@ -638,7 +638,7 @@ These checks run on every VM in each display mode (section 2).
 1. Start Narrator (Ctrl + Windows logo key + Enter).
 2. On **Home**, move to the drive card. On the **Clean up** page, move to a finding row and to the "Selected:" total. On **Results**, move to the headline.
 
-**Expected:** sizes are read as words, for example "2.4 gigabytes", "about 2.4 gigabytes", "Size unknown", "Selected: 2.4 gigabytes", "You freed 2.4 gigabytes."
+**Expected:** sizes are read as words, for example "2.4 gigabytes", "about 2.4 gigabytes", "Size unknown", "Selected: 2.4 gigabytes", "Free space went from 6.2 gigabytes to 19.4 gigabytes, plus 13.2 gigabytes"
 
 | VM | Display mode | Result | Date | Initials | Notes |
 |---|---|---|---|---|---|
