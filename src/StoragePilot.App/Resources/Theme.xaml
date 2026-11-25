@@ -9,4 +9,14 @@
     <SolidColorBrush x:Key="SP.CardBorderBrush" Color="#E0E0E0"/>
     <SolidColorBrush x:Key="SP.SubtleTextBrush" Color="#5F6368"/>
     <SolidColorBrush x:Key="SP.FreeSpaceBrush" Color="#E6E6E6"/>
+
+    <!-- Shell: nav list, content layer, focus ring (§18.4). -->
+    <SolidColorBrush x:Key="SP.TextBrush" Color="#E4000000"/>
+    <SolidColorBrush x:Key="SP.NavHoverBrush" Color="#08000000"/>
+    <SolidColorBrush x:Key="SP.NavSelectedBrush" Color="#0F000000"/>
+    <SolidColorBrush x:Key="SP.NavSelectedTextBrush" Color="#E4000000"/>
+    <SolidColorBrush x:Key="SP.NavIndicatorBrush" Color="#005FB8"/>
+    <SolidColorBrush x:Key="SP.LayerBrush" Color="#80FFFFFF"/>
+    <SolidColorBrush x:Key="SP.LayerBorderBrush" Color="#0F000000"/>
+    <SolidColorBrush x:Key="SP.FocusBrush" Color="#E4000000"/>
 </ResourceDictionary>

@@ -106,17 +106,121 @@
         <Setter Property="Margin" Value="0,0,0,12"/>
     </Style>
 
-    <Style x:Key="NavButton" TargetType="Button">
-        <Setter Property="HorizontalContentAlignment" Value="Left"/>
-        <Setter Property="Padding" Value="12,8"/>
-        <Setter Property="Margin" Value="0,2"/>
-        <Setter Property="FontSize" Value="14"/>
-    </Style>
-
     <Style x:Key="IconText" TargetType="TextBlock">
         <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets"/>
         <Setter Property="FontSize" Value="16"/>
         <Setter Property="VerticalAlignment" Value="Center"/>
         <Setter Property="Margin" Value="0,0,10,0"/>
+    </Style>
+
+    <!-- Shell nav list (§18.4), drawn like the Windows 11 navigation pane. The selected item gets a fill and an accent
+         pill, so the user always sees which page they are on. Colors come only from SP.* brushes (high contrast). -->
+    <Style x:Key="SP.NavIcon" TargetType="TextBlock" BasedOn="{StaticResource IconText}">
+        <Setter Property="Margin" Value="0,0,14,0"/>
+    </Style>
+
+    <!-- Keyboard focus ring for a nav item: rounded, 2 px, just outside the item's fill. -->
+    <Style x:Key="SP.NavFocusVisual">
+        <Setter Property="Control.Template">
+            <Setter.Value>
+                <ControlTemplate>
+                    <Border Margin="-2" CornerRadius="6" BorderThickness="2" BorderBrush="{DynamicResource SP.FocusBrush}"/>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="SP.NavItem" TargetType="ListBoxItem">
+        <Setter Property="DockPanel.Dock" Value="Top"/>
+        <Setter Property="MinHeight" Value="36"/>
+        <Setter Property="Margin" Value="0,2"/>
+        <Setter Property="Padding" Value="14,0,12,0"/>
+        <Setter Property="FontSize" Value="14"/>
+        <!-- Set explicitly: MainWindow does not get Fluent's text color, so an inherited Foreground is black in dark mode. -->
+        <Setter Property="Foreground" Value="{DynamicResource SP.TextBrush}"/>
+        <Setter Property="FocusVisualStyle" Value="{StaticResource SP.NavFocusVisual}"/>
+        <Setter Property="ToolTipService.ShowOnDisabled" Value="True"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ListBoxItem">
+                    <Grid Background="Transparent">
+                        <Border x:Name="Fill" CornerRadius="4" Background="Transparent" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter VerticalAlignment="Center"/>
+                        </Border>
+                        <Border x:Name="Pill" Width="3" Height="16" CornerRadius="1.5"
+                                HorizontalAlignment="Left" VerticalAlignment="Center"
+                                Background="{DynamicResource SP.NavIndicatorBrush}"
+                                Visibility="Collapsed" RenderTransformOrigin="0.5,0.5">
+                            <Border.RenderTransform>
+                                <ScaleTransform ScaleY="1"/>
+                            </Border.RenderTransform>
+                        </Border>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Fill" Property="Background" Value="{DynamicResource SP.NavHoverBrush}"/>
+                        </Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter TargetName="Fill" Property="Background" Value="{DynamicResource SP.NavSelectedBrush}"/>
+                            <Setter TargetName="Pill" Property="Visibility" Value="Visible"/>
+                            <Setter Property="Foreground" Value="{DynamicResource SP.NavSelectedTextBrush}"/>
+                            <Trigger.EnterActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="Pill"
+                                                         Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)"
+                                                         From="0" To="1" Duration="0:0:0.167">
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseOut"/>
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.EnterActions>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.45"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- No ScrollViewer, so the DockPanel gets the full height and the item docked Bottom (Settings) sits at the bottom. -->
+    <Style x:Key="SP.NavList" TargetType="ListBox">
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="SelectionMode" Value="Single"/>
+        <Setter Property="IsTextSearchEnabled" Value="False"/>
+        <Setter Property="KeyboardNavigation.DirectionalNavigation" Value="Contained"/>
+        <Setter Property="ItemContainerStyle" Value="{StaticResource SP.NavItem}"/>
+        <Setter Property="ItemsPanel">
+            <Setter.Value>
+                <ItemsPanelTemplate>
+                    <DockPanel LastChildFill="False"/>
+                </ItemsPanelTemplate>
+            </Setter.Value>
+        </Setter>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ListBox">
+                    <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+                        <ItemsPresenter/>
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- A notice above the page (§18.4), drawn like a Windows 11 InfoBar. -->
+    <Style x:Key="SP.Banner" TargetType="Border">
+        <Setter Property="Padding" Value="12,10"/>
+        <Setter Property="Margin" Value="0,0,0,8"/>
+        <Setter Property="CornerRadius" Value="4"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource SP.CardBorderBrush}"/>
+        <Setter Property="Background" Value="{DynamicResource SP.CardBrush}"/>
+        <Setter Property="TextElement.Foreground" Value="{DynamicResource SP.TextBrush}"/>
     </Style>
 </ResourceDictionary>

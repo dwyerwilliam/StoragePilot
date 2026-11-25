@@ -38,7 +38,8 @@
                 <StackPanel>
                     <TextBlock Text="{Binding LastScanText}" Style="{StaticResource Body}"/>
                     <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
-                        <Button Content="Analyze" Padding="16,6" Margin="0,0,8,0" Command="{Binding AnalyzeCommand}"/>
+                        <Button Content="Analyze" Padding="16,6" Margin="0,0,8,0" Command="{Binding AnalyzeCommand}"
+                                Style="{DynamicResource AccentButtonStyle}"/>
                         <Button Content="Explore" Padding="16,6" Margin="0,0,8,0" Command="{Binding ExploreCommand}" IsEnabled="{Binding HasScan}"/>
                         <Button Content="Restart as administrator" Padding="12,6" Margin="0,0,8,0"
                                 Command="{Binding RestartElevatedCommand}"

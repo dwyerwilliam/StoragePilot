@@ -33,81 +33,122 @@
         <DataTemplate DataType="{x:Type vm:HistoryViewModel}">
             <views:HistoryView/>
         </DataTemplate>
+
+        <!-- Banner: an info icon, or a warning icon for notices that need care. -->
         <DataTemplate DataType="{x:Type vm:BannerViewModel}">
-            <Border Margin="16,8,16,0" Padding="12,8" CornerRadius="8"
-                    BorderThickness="1" BorderBrush="{DynamicResource SP.CardBorderBrush}"
-                    Background="{DynamicResource SP.CardBrush}">
-                <TextBlock Text="{Binding Text}" TextWrapping="Wrap" FontSize="14"/>
+            <Border Style="{StaticResource SP.Banner}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="BannerIcon" Grid.Column="0" Style="{StaticResource IconText}"
+                               Margin="0,1,12,0" VerticalAlignment="Top"
+                               Text="{StaticResource Glyph.Info}" Foreground="{DynamicResource SP.InfoBrush}"/>
+                    <TextBlock Grid.Column="1" Text="{Binding Text}" TextWrapping="Wrap" FontSize="14"
+                               VerticalAlignment="Center"/>
+                </Grid>
             </Border>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding Kind}" Value="{x:Static vm:BannerKind.StaleScan}">
+                    <Setter TargetName="BannerIcon" Property="Text" Value="{StaticResource Glyph.Warning}"/>
+                    <Setter TargetName="BannerIcon" Property="Foreground" Value="{DynamicResource SP.ReviewBrush}"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Kind}" Value="{x:Static vm:BannerKind.FsLogix}">
+                    <Setter TargetName="BannerIcon" Property="Text" Value="{StaticResource Glyph.Warning}"/>
+                    <Setter TargetName="BannerIcon" Property="Foreground" Value="{DynamicResource SP.ReviewBrush}"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Kind}" Value="{x:Static vm:BannerKind.VirtualDesktop}">
+                    <Setter TargetName="BannerIcon" Property="Text" Value="{StaticResource Glyph.Warning}"/>
+                    <Setter TargetName="BannerIcon" Property="Foreground" Value="{DynamicResource SP.ReviewBrush}"/>
+                </DataTrigger>
+            </DataTemplate.Triggers>
         </DataTemplate>
     </Window.Resources>
 
     <Grid>
         <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="220"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
 
-        <ItemsControl Grid.Row="0" ItemsSource="{Binding Banners}"/>
+        <!-- Nav pane (§18.4). SelectedValue follows the page on screen; picking an item navigates there. -->
+        <ListBox x:Name="NavList" Grid.Row="0" Grid.Column="0" Margin="8"
+                 Style="{StaticResource SP.NavList}"
+                 SelectedValuePath="Tag" SelectedValue="{Binding CurrentSection}"
+                 AutomationProperties.Name="Navigation"
+                 PreviewKeyDown="OnNavListPreviewKeyDown">
+            <ListBoxItem Tag="{x:Static vm:NavSection.Home}" AutomationProperties.Name="Home">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Style="{StaticResource SP.NavIcon}" Text="{StaticResource Glyph.Home}"/>
+                    <TextBlock Text="Home" VerticalAlignment="Center"/>
+                </StackPanel>
+            </ListBoxItem>
+            <ListBoxItem Tag="{x:Static vm:NavSection.CleanUp}" AutomationProperties.Name="Clean up"
+                         ToolTip="Review what can be cleaned">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Style="{StaticResource SP.NavIcon}" Text="{StaticResource Glyph.Delete}"/>
+                    <TextBlock Text="Clean up" VerticalAlignment="Center"/>
+                </StackPanel>
+            </ListBoxItem>
+            <ListBoxItem Tag="{x:Static vm:NavSection.Explore}" AutomationProperties.Name="Explore"
+                         IsEnabled="{Binding CanOpenExplore}" ToolTip="Open the scan results">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Style="{StaticResource SP.NavIcon}" Text="{StaticResource Glyph.Folder}"/>
+                    <TextBlock Text="Explore" VerticalAlignment="Center"/>
+                </StackPanel>
+            </ListBoxItem>
+            <ListBoxItem Tag="{x:Static vm:NavSection.History}" AutomationProperties.Name="History"
+                         ToolTip="Past cleanups and their results">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Style="{StaticResource SP.NavIcon}" Text="{StaticResource Glyph.History}"/>
+                    <TextBlock Text="History" VerticalAlignment="Center"/>
+                </StackPanel>
+            </ListBoxItem>
+            <ListBoxItem Tag="{x:Static vm:NavSection.Settings}" AutomationProperties.Name="Settings"
+                         DockPanel.Dock="Bottom">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Style="{StaticResource SP.NavIcon}" Text="{StaticResource Glyph.Settings}"/>
+                    <TextBlock Text="Settings" VerticalAlignment="Center"/>
+                </StackPanel>
+            </ListBoxItem>
+        </ListBox>
 
-        <Grid Grid.Row="1">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="220"/>
-                <ColumnDefinition Width="*"/>
-            </Grid.ColumnDefinitions>
-
-            <Grid Grid.Column="0" Margin="12">
+        <!-- Content layer: the Windows 11 surface the page sits on, with the banners above the page. -->
+        <Border Grid.Row="0" Grid.Column="1"
+                Background="{DynamicResource SP.LayerBrush}"
+                BorderBrush="{DynamicResource SP.LayerBorderBrush}"
+                BorderThickness="1,1,0,1" CornerRadius="8,0,0,8">
+            <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
-                    <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
 
-                <StackPanel Grid.Row="0">
-                    <Button Style="{StaticResource NavButton}" Command="{Binding NavigateHomeCommand}">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Style="{StaticResource IconText}" Text="{StaticResource Glyph.Home}"/>
-                            <TextBlock Text="Home" VerticalAlignment="Center"/>
-                        </StackPanel>
-                    </Button>
-                    <Button Style="{StaticResource NavButton}" Command="{Binding NavigateExploreCommand}"
-                            IsEnabled="{Binding CanOpenExplore}" ToolTip="Open the scan results">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Style="{StaticResource IconText}" Text="{StaticResource Glyph.Folder}"/>
-                            <TextBlock Text="Explore" VerticalAlignment="Center"/>
-                        </StackPanel>
-                    </Button>
-                    <Button Style="{StaticResource NavButton}" Command="{Binding NavigateCleanupCommand}"
-                            ToolTip="Review what can be cleaned">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Style="{StaticResource IconText}" Text="{StaticResource Glyph.Delete}"/>
-                            <TextBlock Text="Clean up" VerticalAlignment="Center"/>
-                        </StackPanel>
-                    </Button>
-                    <Button Style="{StaticResource NavButton}" Command="{Binding NavigateHistoryCommand}"
-                            ToolTip="Past cleanups and their results">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Style="{StaticResource IconText}" Text="{StaticResource Glyph.History}"/>
-                            <TextBlock Text="History" VerticalAlignment="Center"/>
-                        </StackPanel>
-                    </Button>
-                </StackPanel>
+                <ItemsControl Grid.Row="0" ItemsSource="{Binding Banners}" Margin="24,16,24,0" Focusable="False">
+                    <ItemsControl.Style>
+                        <Style TargetType="ItemsControl">
+                            <Style.Triggers>
+                                <Trigger Property="HasItems" Value="False">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                </Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </ItemsControl.Style>
+                </ItemsControl>
 
-                <Button Grid.Row="2" Style="{StaticResource NavButton}" Command="{Binding NavigateSettingsCommand}">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock Style="{StaticResource IconText}" Text="{StaticResource Glyph.Settings}"/>
-                        <TextBlock Text="Settings" VerticalAlignment="Center"/>
-                    </StackPanel>
-                </Button>
+                <ContentControl Grid.Row="1" Content="{Binding Navigation.CurrentPage}" Focusable="False"/>
             </Grid>
+        </Border>
 
-            <ContentControl Grid.Column="1" Content="{Binding Navigation.CurrentPage}"/>
-        </Grid>
-
-        <StatusBar Grid.Row="2">
+        <StatusBar Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Background="Transparent" BorderThickness="0"
+                   Padding="12,2,12,4">
             <StatusBarItem>
-                <TextBlock Text="Storage Pilot"/>
+                <TextBlock Text="{Binding StatusText}" FontSize="12" Foreground="{DynamicResource SP.SubtleTextBrush}"/>
             </StatusBarItem>
         </StatusBar>
     </Grid>

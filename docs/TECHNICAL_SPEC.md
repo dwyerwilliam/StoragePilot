@@ -4360,6 +4360,32 @@ public sealed class CleanupSessionFactory
 ### 18.4 Shell and navigation
 - `MainWindow.xaml`: a two-column grid. On the left, a `ListBox` of nav items (icon and text: Home, Clean up, Explore, History; Settings pinned at the bottom). On the right, a banner `ItemsControl` (top) plus `ContentControl Content="{Binding CurrentPage}"`. A status bar sits at the bottom.
 - `MainWindow.Resources` holds one implicit `DataTemplate` per page ViewModel, for example `<DataTemplate DataType="{x:Type vm:HomeViewModel}"><views:HomeView /></DataTemplate>`.
+
+**Nav list (exact):**
+- `ViewModels/NavSection.cs`: `public enum NavSection { Home, CleanUp, Explore, History, Settings }`.
+- The `ListBox` (`x:Name="NavList"`, `Style="{StaticResource SP.NavList}"`, `AutomationProperties.Name="Navigation"`) holds five explicit `ListBoxItem`s, in this order: Home, Clean up, Explore, History, Settings. Each has `Tag="{x:Static vm:NavSection.…}"`, `AutomationProperties.Name` = its text, and content = a `SP.NavIcon` glyph `TextBlock` plus a text `TextBlock`. Settings has `DockPanel.Dock="Bottom"`. Explore has `IsEnabled="{Binding CanOpenExplore}"`.
+- The `ListBox` binds `SelectedValuePath="Tag"` and `SelectedValue="{Binding CurrentSection}"`.
+- `MainViewModel.CurrentSection` (`[ObservableProperty] NavSection`). When the user picks an item, `OnCurrentSectionChanged` navigates there (the Clean up rules below still apply). When `Navigation.CurrentPage` changes, the shell sets `CurrentSection` to the page's section **without** navigating (a `_syncingSection` guard). After a refused or failed navigation it selects the section of the page still on screen.
+
+| Page ViewModel | Selected nav item |
+|---|---|
+| `HomeViewModel` | Home |
+| `ScanViewModel`, `PlanViewModel`, `ProgressViewModel`, `ResultsViewModel` | Clean up |
+| `ExploreViewModel` | Explore |
+| `HistoryViewModel` | History |
+| `SettingsViewModel` | Settings |
+
+- Keys (`MainWindow.xaml.cs`, `OnNavListPreviewKeyDown`, view glue): Up and Down only move focus (`MoveFocus` Up/Down). Enter and Space select the focused item.
+- Picking the item that is already selected does nothing. Results offers "Scan again" for the next round.
+- Look (Windows 11 navigation pane, `Styles.xaml`): `SP.NavItem` is 36 px high with a 4 px corner radius. Hover fill is `SP.NavHoverBrush`. Selected fill is `SP.NavSelectedBrush`, plus a 3 × 16 px pill in `SP.NavIndicatorBrush` on the left, which grows in over 167 ms, and text in `SP.NavSelectedTextBrush`. Other items use `SP.TextBrush`. Disabled items have opacity 0.45. The keyboard focus ring is `SP.NavFocusVisual`.
+- Content layer: a `Border` behind banners and page with `SP.LayerBrush`, `SP.LayerBorderBrush`, `BorderThickness="1,1,0,1"`, `CornerRadius="8,0,0,8"`. Banners use `SP.Banner`: an info glyph in `SP.InfoBrush`, or a warning glyph in `SP.ReviewBrush` for `StaleScan`, `FsLogix` and `VirtualDesktop`. The banner list collapses when empty.
+- Status bar: one `TextBlock` bound to `MainViewModel.StatusText`, 12 px, `SP.SubtleTextBrush`, transparent background. `RefreshStatus()` builds it on every `AppState` change from the parts that are known, joined with `"  ·  "`: `"C: {free} free of {total}"` (`SizeFormatter.Format`), `"Standard user"` or `"Administrator"` (`Environment.IsElevated`), and `"No scan yet"` or `"Last scan {StartedUtc local, "g"}"` + `" (out of date)"` when stale. This is the line from functional spec §8.
+
+| DO | DO NOT |
+|---|---|
+| Keep nav items as a `ListBox`, so screen readers announce "selected". | Use `Button`s for nav items. They cannot show or announce which page is open. |
+| Set `Foreground` on shell parts explicitly (`SP.TextBrush`). `MainWindow` does not get Fluent's text color, so inherited text is black in dark mode. | Rely on an inherited `Foreground` in `MainWindow.xaml` or in a style that replaces a Fluent style. |
+| Give a style for a Fluent control `BasedOn="{StaticResource {x:Type …}}"` unless it supplies a full `Template`. | Write `<Style TargetType="Button">` without `BasedOn`. It drops back to the classic Windows look (light gray boxes in dark mode). |
 - `NavigationService.NavigateTo<TViewModel>()` resolves the VM from DI, sets `NavigationService.CurrentPage`, and awaits `INavigationAware.OnNavigatedToAsync()` if implemented. `MainWindow` binds its `ContentControl` to `Navigation.CurrentPage` through `MainViewModel.Navigation` (this avoids a DI cycle between `MainViewModel` and `NavigationService`).
 - Nav items for Clean up and Explore are disabled while `AppState.Scan` is null. Clicking Clean up starts a scan when there is no scan, when `AppState.Findings` is null, or when `Scan.IsStale` is true (a cleanup ran since the scan). **DO NOT** reopen the old Plan after a cleanup: a human check found the same items still ticked and cleanable.
 - `MainViewModel.Banners` (`ObservableCollection<BannerViewModel>`) shows: over-the-shoulder elevation, report-only policy, a stale scan, FSLogix, and virtual desktop notices.
@@ -4646,6 +4672,17 @@ public sealed record UserSettings
 | `SP.CardBorderBrush` | `#E0E0E0` | `#3D3D3D` | `SystemColors.WindowTextBrush` |
 | `SP.SubtleTextBrush` | `#5F6368` | `#A8A8A8` | `SystemColors.GrayTextBrush` |
 | `SP.FreeSpaceBrush` | `#E6E6E6` | `#3A3A3A` | `SystemColors.ControlBrush` |
+| `SP.TextBrush` | `#E4000000` | `#FFFFFF` | `SystemColors.WindowTextBrush` |
+| `SP.NavHoverBrush` | `#08000000` | `#0BFFFFFF` | `SystemColors.WindowBrush` |
+| `SP.NavSelectedBrush` | `#0F000000` | `#15FFFFFF` | `SystemColors.HighlightBrush` |
+| `SP.NavSelectedTextBrush` | `#E4000000` | `#FFFFFF` | `SystemColors.HighlightTextBrush` |
+| `SP.NavIndicatorBrush` | `SystemColors.AccentColorDark1` | `SystemColors.AccentColorLight2` | `SystemColors.HighlightTextBrush` |
+| `SP.LayerBrush` | `#80FFFFFF` | `#4C3A3A3A` | `SystemColors.WindowBrush` |
+| `SP.LayerBorderBrush` | `#0F000000` | `#19000000` | `SystemColors.WindowTextBrush` |
+| `SP.FocusBrush` | `#E4000000` | `#FFFFFF` | `SystemColors.WindowTextBrush` |
+
+- `SP.NavIndicatorBrush` follows the Windows accent color, so `ThemeService` sets it apart from the hex palette (`NavIndicatorKey`). All other rows live in `ThemeService.Palette` and in `Theme.xaml` (light values).
+- Primary actions use the Fluent accent button: Home "Analyze", Plan "Clean selected", Results "Scan again". Write `Style="{DynamicResource AccentButtonStyle}"`. **DO NOT** write `{StaticResource AccentButtonStyle}` or `StaticResource` for any Fluent key: high contrast does not load Fluent, so the window would fail to load. With `DynamicResource` the button falls back to the default style.
 
 - Icons: font `Segoe Fluent Icons, Segoe MDL2 Assets`, with glyphs stored as string resources in `Icons.xaml`. Suggested glyphs (verify each one in Character Map before use): Home `E80F`, Settings `E713`, History `E81C`, Folder `E8B7`, Document `E8A5`, Lock `E72E`, Link `E71B`, Cloud `E753`, Warning `E7BA`, Info `E946`, Checkmark `E73E`, Cancel `E711`, Delete `E74D`, Search `E721`, Refresh `E72C`, Zoom out `E71F`.
 - Sizes: page padding 24, card padding 16, corner radius 8, spacing 8/12/16. Font sizes: page title 28 (SemiBold), section title 20 (SemiBold), body 14, caption 12.

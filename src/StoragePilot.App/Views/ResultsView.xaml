@@ -62,7 +62,8 @@
                         ToolTip="Copy a short summary for a helpdesk ticket"/>
                 <Button Content="Export report" Padding="12,4" Margin="0,0,8,0" Command="{Binding ExportReportCommand}"
                         ToolTip="Save a full report as HTML or JSON"/>
-                <Button Content="Scan again" Padding="12,4" Command="{Binding RescanCommand}"/>
+                <Button Content="Scan again" Padding="12,4" Command="{Binding RescanCommand}"
+                        Style="{DynamicResource AccentButtonStyle}"/>
             </StackPanel>
         </StackPanel>
     </ScrollViewer>

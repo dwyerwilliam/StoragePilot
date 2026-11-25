@@ -21,7 +21,20 @@ public sealed class ThemeService
         ("SP.CardBorderBrush", "#E0E0E0", "#3D3D3D", SystemColors.WindowTextBrush),
         ("SP.SubtleTextBrush", "#5F6368", "#A8A8A8", SystemColors.GrayTextBrush),
         ("SP.FreeSpaceBrush", "#E6E6E6", "#3A3A3A", SystemColors.ControlBrush),
+
+        // Shell (§18.4). Light and dark copy the Windows 11 Fluent fills. High contrast uses the selection colors.
+        // SP.TextBrush: primary text for shell parts the Fluent theme does not color (MainWindow inherits black).
+        ("SP.TextBrush", "#E4000000", "#FFFFFF", SystemColors.WindowTextBrush),
+        ("SP.NavHoverBrush", "#08000000", "#0BFFFFFF", SystemColors.WindowBrush),
+        ("SP.NavSelectedBrush", "#0F000000", "#15FFFFFF", SystemColors.HighlightBrush),
+        ("SP.NavSelectedTextBrush", "#E4000000", "#FFFFFF", SystemColors.HighlightTextBrush),
+        ("SP.LayerBrush", "#80FFFFFF", "#4C3A3A3A", SystemColors.WindowBrush),
+        ("SP.LayerBorderBrush", "#0F000000", "#19000000", SystemColors.WindowTextBrush),
+        ("SP.FocusBrush", "#E4000000", "#FFFFFF", SystemColors.WindowTextBrush),
     ];
+
+    // The selected nav item's pill. It follows the Windows accent color, so it is set apart from the palette.
+    private const string NavIndicatorKey = "SP.NavIndicatorBrush";
 
     private readonly ILogger _log;
     private UserSettings _settings = new();
@@ -74,6 +87,9 @@ public sealed class ThemeService
                 {
                     app.Resources[entry.Key] = entry.HighContrast;
                 }
+
+                // The pill sits on SP.NavSelectedBrush (Highlight), so it uses the text color made for Highlight.
+                app.Resources[NavIndicatorKey] = SystemColors.HighlightTextBrush;
             }
             else
             {
@@ -91,6 +107,9 @@ public sealed class ThemeService
                 {
                     app.Resources[entry.Key] = FrozenBrush(IsDark ? entry.Dark : entry.Light);
                 }
+
+                // Fluent's accent shades: a darker one on light backgrounds, a lighter one on dark backgrounds.
+                app.Resources[NavIndicatorKey] = FrozenBrush(IsDark ? SystemColors.AccentColorLight2 : SystemColors.AccentColorDark1);
             }
         }
         catch (Exception ex)
@@ -115,9 +134,11 @@ public sealed class ThemeService
         }
     }
 
-    private static SolidColorBrush FrozenBrush(string hex)
+    private static SolidColorBrush FrozenBrush(string hex) => FrozenBrush((Color)ColorConverter.ConvertFromString(hex));
+
+    private static SolidColorBrush FrozenBrush(Color color)
     {
-        var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
+        var brush = new SolidColorBrush(color);
         brush.Freeze();
         return brush;
     }

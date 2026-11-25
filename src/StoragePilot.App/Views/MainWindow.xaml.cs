@@ -1,11 +1,13 @@
 ﻿using System.Diagnostics;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
 using Serilog;
 using StoragePilot.App.ViewModels;
 
 namespace StoragePilot.App.Views;
 
-/// <summary>Main window. Pure view glue: it remembers the window placement when it closes.</summary>
+/// <summary>Main window. Pure view glue: nav list keys, and it remembers the window placement when it closes.</summary>
 public partial class MainWindow : Window
 {
     private bool _firstRenderLogged;
@@ -13,6 +15,32 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+    }
+
+    /// <summary>
+    /// Windows 11 nav keys (§18.4): Up and Down only move focus, and Enter or Space opens the focused item.
+    /// A plain ListBox selects on every arrow press, so passing over Clean up would start a scan.
+    /// </summary>
+    private void OnNavListPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (Keyboard.Modifiers != ModifierKeys.None || e.OriginalSource is not ListBoxItem item)
+        {
+            return;
+        }
+
+        switch (e.Key)
+        {
+            case Key.Up:
+            case Key.Down:
+                item.MoveFocus(new TraversalRequest(e.Key == Key.Up ? FocusNavigationDirection.Up : FocusNavigationDirection.Down));
+                e.Handled = true;
+                break;
+            case Key.Enter:
+            case Key.Space:
+                item.IsSelected = true;
+                e.Handled = true;
+                break;
+        }
     }
 
     /// <summary>Logs the startup time once, at the first ContentRendered (§22.6).</summary>
